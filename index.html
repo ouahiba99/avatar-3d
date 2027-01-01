@@ -123,6 +123,12 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
       <button class="element" data-element="earth" style="--accent:#c9ac7d"><span class="symbol">◆</span><span><b>Earth</b><small>Orbit · weight · launch</small></span></button>
     </div></section>
 
+    <section class="panel"><h3>TouchDesigner · Fire output</h3>
+      <div class="gesture"><strong id="tdStatus">NOT CONNECTED</strong><br><span>Send live hand motion to a local TouchDesigner fire engine.</span></div>
+      <div class="control-row"><label for="tdUrl">Local bridge</label><input id="tdUrl" value="ws://127.0.0.1:8765" spellcheck="false" style="width:100%;min-width:0;background:#08131c;border:1px solid #294150;border-radius:7px;padding:7px;color:#d9edf7;font:11px ui-monospace,monospace"></div>
+      <button class="element" id="tdConnectBtn" type="button" style="width:100%;justify-content:center;margin-top:9px"><span>Connect TouchDesigner</span></button>
+      <small style="display:block;color:#8299a9;margin-top:8px">Local bridge only · webcam frames never leave the browser.</small>
+    </section>
     <section class="panel"><h3>Motion & interaction</h3><div class="controls">
       <div class="gesture"><strong id="gestureName">No hand detected</strong><br><span id="gestureHint">Show your palm to the camera to begin tracking.</span></div>
       <div class="charge-meter"><div class="charge-meta"><span>ENERGY CONTROL</span><b id="chargeValue">0%</b></div><div class="charge-track"><i id="chargeFill"></i></div></div>
@@ -157,11 +163,22 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js";
 import { ElementalStage } from "./web_vfx3d.js";
 import { OneEuroVectorFilter, RelativePalmDepth, AdaptiveQualityController, classifyBendingMove, angleDelta as wrapAngleDelta } from "./motion_core.mjs";
+import { TouchDesignerBridge } from "./touchdesigner/bridge/browser_bridge.js";
 
 const $ = selector => document.querySelector(selector);
 const video = $("#webcam");
 const canvas = $("#stage");
 const stage = new ElementalStage(canvas, "high");
+const tdBridge = new TouchDesignerBridge({
+  url: "ws://127.0.0.1:8765",
+  onStatus: status => {
+    const label = $("#tdStatus");
+    const button = $("#tdConnectBtn");
+    if (label) label.textContent = status;
+    if (button) button.querySelector("span").textContent =
+      status === "CONNECTED" ? "Disconnect TouchDesigner" : "Connect TouchDesigner";
+  }
+});
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 let videoAspect = 16 / 9;
@@ -238,6 +255,19 @@ function calibrateTracking() {
   $("#trackingText").textContent = "Tracking calibrated. Hold your palm at a comfortable distance.";
 }
 $("#calibrateBtn").addEventListener("click", calibrateTracking);
+$("#tdConnectBtn").addEventListener("click", () => {
+  if (tdBridge.enabled) {
+    tdBridge.disconnect();
+    return;
+  }
+  const url = $("#tdUrl").value.trim();
+  if (!url.startsWith("ws://127.0.0.1:") && !url.startsWith("ws://localhost:")) {
+    $("#tdStatus").textContent = "USE A LOCALHOST WEBSOCKET";
+    return;
+  }
+  tdBridge.url = url;
+  tdBridge.connect();
+});
 
 function toMirroredPoint(point) {
   return { x: 1 - point.x, y: point.y, z: point.z || 0 };
@@ -759,6 +789,7 @@ function renderLoop() {
   if (adaptiveQualityEnabled) stage.setAdaptiveScale(adaptiveQuality.update(dt * 1000));
   else stage.setAdaptiveScale(1);
   stage.update(visibleHands, element, dt, now / 1000);
+  tdBridge.send(visibleHands, element, now);
   // Cast events are edge-triggered; consume them once even when rendering at
   // twice the camera inference rate.
   visibleHands.forEach(hand => { hand.castEvent = false; });
@@ -835,6 +866,7 @@ async function startCamera() {
   }
 }
 function stopCamera() {
+  tdBridge.clear();
   running = false;
   if (frameRequest) cancelAnimationFrame(frameRequest);
   frameRequest = 0;
@@ -873,6 +905,7 @@ function castNow() {
 }
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
+    tdBridge.clear();
     if (frameRequest) cancelAnimationFrame(frameRequest);
     frameRequest = 0;
     if (stream) stream.getVideoTracks().forEach(track => { track.enabled = false; });
@@ -904,6 +937,7 @@ window.addEventListener("keydown", event => {
   if (event.key.toLowerCase() === "r") $("#resetBtn").click();
 });
 window.addEventListener("beforeunload", () => {
+  tdBridge.disconnect();
   stopCamera();
   stage.dispose();
 });
