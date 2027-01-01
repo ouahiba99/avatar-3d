@@ -140,3 +140,26 @@ export function predictPosition(position, velocity, horizon = 0.022, maxOffset =
   const scale = length > maxOffset && length > 0 ? maxOffset / length : 1;
   return position.map((value, index) => value + offset[index] * scale);
 }
+
+/**
+ * Translate hand motion into a small set of readable elemental-martial-arts
+ * cues. Vertical velocity is in world coordinates (negative means down).
+ */
+export function classifyBendingMove({
+  element = "air",
+  pinching = false,
+  fist = false,
+  openPalm = false,
+  circularStrength = 0,
+  speed = 0,
+  verticalVelocity = 0
+} = {}) {
+  if (pinching) return "CHARGE";
+  if (element === "earth" && fist && verticalVelocity < -2.1) return "SLAM";
+  if (circularStrength > 0.42) return "GATHER";
+  if (openPalm && speed > 3.1) return "SWEEP";
+  if (speed > 1.55) return "FLOW";
+  if (fist) return "COMPRESS";
+  if (openPalm) return "GUARD";
+  return "READY";
+}
