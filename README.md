@@ -1,43 +1,111 @@
 # Avatar 3D
 
-Webcam elemental effects that follow your hands.
+Real-time webcam-driven elemental VFX, controlled by human movement.
 
-    pip install -r requirements.txt
+Avatar 3D has two experiences:
+
+- **Browser Motion Lab** — a WebGL 3D scene powered by Three.js and MediaPipe Tasks Vision.
+- **Desktop renderer** — the original Python + Panda3D application with procedural 3D effects.
+
+## Browser Motion Lab
+
+**[Launch the live demo](https://ouahiba99.github.io/avatar-3d/)**
+
+The browser build renders real 3D geometry, layered materials, dynamic ribbons, depth-scaled particles and inertial rock meshes over a mirrored live camera feed. It is not a 2D canvas filter.
+
+### Motion model
+
+The browser pipeline combines MediaPipe hand landmarks with an optional Pose Landmarker pass:
+
+- Track up to two hands with handedness and 21 hand landmarks per hand.
+- Use world-space hand landmarks as a depth cue for the 3D effect anchor.
+- Apply velocity-adaptive smoothing, stable track IDs, acceleration estimates and angular motion.
+- Recognize pinch/hold/release, open-palm expansion, fist compression, fast sweeps and circular hand paths.
+- When the upper body is visible, estimate shoulder/elbow/wrist extension, torso lean and knee bend. These cues alter the elemental response; when the pose model is unavailable or the body is cropped, hand-only control remains active.
+- Blend two hands into a shared energy conduit.
+
+The effects intentionally use distinct motion languages:
+
+| Element | Motion design |
+| --- | --- |
+| Air | Counter-rotating vortices, curved stream ribbons, lift and circular gathering |
+| Water | Spring-following flow, helical ribbon, specular highlight, orb and momentum-driven splash |
+| Fire | Layered tapered flame tongues, high-frequency turbulence, impulse growth and embers |
+| Earth | Faceted low-poly stone, grounded orbit, rotational inertia and ballistic launch |
+
+### Browser controls
+
+| Input | Action |
+| --- | --- |
+| 1 | Air |
+| 2 | Water |
+| 3 | Fire |
+| 4 | Earth |
+| Space | Cast / release energy |
+| R | Reset effects |
+| Pinch and hold | Charge |
+| Release pinch | Cast |
+| Open palm | Expand the field |
+| Closed fist | Compress the field |
+| Circular hand path | Gather / accelerate a vortex |
+| Two visible hands | Form a shared conduit |
+
+The stage provides Performance, Balanced and Cinematic quality settings. The hand tracker tries the GPU delegate first and falls back to CPU/WASM when the GPU delegate is unavailable. Pose tracking is optional and has a hand-only fallback.
+
+### Run locally
+
+Serve the repository over localhost (camera APIs do not work from an ordinary file URL):
+
+    python3 -m http.server 8000
+
+Then open http://localhost:8000 in a modern browser with WebGL 2 support.
+
+The browser loads:
+- Three.js from jsDelivr.
+- MediaPipe Tasks Vision JavaScript/WASM from jsDelivr.
+- The public MediaPipe Hand Landmarker and Pose Landmarker model files from Google's model hosting.
+
+Camera frames are processed in the browser. This page does not upload or record the webcam stream. Network access is required to download the libraries and model files. Camera access requires HTTPS or localhost.
+
+> **Performance note:** Body pose inference is a separate, lower-rate pass. For best results, keep the shoulders and elbows visible; show the knees too when you want stance-driven Earth movement. A cropped webcam view still supports hand-only control.
+
+## Desktop renderer
+
+Run the Python + Panda3D application:
+
+    python -m pip install -r requirements.txt
     python avatar_3d.py
 
-Controls: 1 Fire · 2 Water · 3 Earth · 4 Air · Space cast · R reset · D debug · Q/Esc quit. The on-screen selector also switches elements and cycles Low/Medium/High quality. Pinch to charge and release to cast; open palm expands effects; fist compresses them.
+Desktop controls: 1 Fire · 2 Water · 3 Earth · 4 Air · Space cast · R reset · D debug · Q / Esc quit.
 
-## Effect modules
+Pinch to charge and release to cast; open palm expands effects; fist compresses them. The on-screen selector switches elements and cycles Low/Medium/High quality.
 
-- `air_effect.py` — spiral air crescents and motes.
-- `water_effect.py` — water ribbon, orbiting gather, launch, and droplets.
-- `fire_effect.py` — flame tongues, embers, and smoke.
-- `earth_effect.py` — inertial rocks and group launch.
-- `effect_common.py` — shared filtering, procedural geometry, and ribbon mesh.
-- `element_particles.py` — generated soft sprites using Panda3D's CPU particle API.
-- `hand_interaction.py` — pinch, fist, open-palm and release-cast state.
-- `elemental_ui.py` — mouse element selector, charge/status HUD and debug overlay.
-- `performance_manager.py` — FPS estimate and Low/Medium/High particle density.
-- `avatar_3d.py` — webcam/tracking app and per-hand effect dispatcher.
+### Desktop modules
 
-## Particle reference
+- avatar_3d.py — webcam capture, MediaPipe tracking, 3D scene and per-hand effect dispatch.
+- hand_interaction.py — debounced pinch, fist, open-palm and release-cast state.
+- air_effect.py — spiral air crescents and motes.
+- water_effect.py — spring-driven water ribbon, orbiting gather, launch and droplets.
+- fire_effect.py — layered flame ribbons, embers and smoke.
+- earth_effect.py — inertial, faceted rocks and launch behaviour.
+- effect_common.py — One Euro filtering, Catmull–Rom paths, procedural ribbon geometry and shader.
+- element_particles.py — procedurally generated soft particles using Panda3D's CPU particle API.
+- elemental_ui.py — element selector, charge/status HUD and debug overlay.
+- performance_manager.py — FPS estimate and Low/Medium/High particle density.
 
-Soft CPU particle layers use Panda3D's built-in `ParticleEffect` API, with the
-configuration approach informed by the MIT-licensed
-[panda3d-particles project](https://github.com/hpoggie/panda3d-particles).
-No upstream source files or textures are copied; particle textures are
-generated at runtime. The GPU particle alternative
-[p3d_gpu_particle](https://github.com/wezu/p3d_gpu_particle) uses GLSL 1.40 /
-OpenGL 3.1, so it is not used with this Mac's OpenGL 2.1 context.
+## Design references and third-party resources
 
-## Browser demo
+The project uses upstream tools and public model assets; the elemental effects and geometry in this repository are procedurally generated rather than copied from a show or a third-party VFX pack.
 
-Try the browser-based elemental interaction demo:
+- [Three.js documentation](https://threejs.org/docs/) — WebGL scene graph, physically based materials, dynamic BufferGeometry and custom shader materials. Three.js is distributed under the MIT License.
+- [MediaPipe Hand Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/hand_landmarker) — 21 image-space and world-space hand landmarks and handedness.
+- [MediaPipe Pose Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker) — 33 body landmarks in image and world coordinates.
+- [MediaPipe Holistic Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/holistic_landmarker) — reference for combined face, pose and hand tracking; the current browser implementation keeps high-detail hand tracking and optional pose inference as separate tasks.
+- [Panda3D particle examples](https://github.com/hpoggie/panda3d-particles) — configuration reference for the desktop particle layers. No upstream source files or textures are copied.
+- [Panda3D GPU particle prototype](https://github.com/wezu/p3d_gpu_particle) — investigated as an alternative; the desktop app keeps the built-in CPU particle API for compatibility with its current OpenGL context.
 
-**[Launch Avatar 3D Live Demo](https://ouahiba99.github.io/avatar-3d/)**
+The project does not use, bundle or claim ownership of Avatar: The Last Airbender characters, music, clips, textures or proprietary animation. The movement language is an original elemental martial-arts-inspired interpretation.
 
-The browser demo uses MediaPipe Tasks Vision and the webcam to track hands locally, with selectable Air, Water, Fire, and Earth visual effects. Camera access requires HTTPS and user permission.
+## Deployment
 
-> The live page is a lightweight browser companion inspired by the Python/Panda3D renderer. It is not the desktop Panda3D application running in the browser; the original local application and its full procedural 3D effects remain available through the Python setup below.
-
-GitHub Actions deploys the root index.html to GitHub Pages when it changes on main.
+GitHub Actions deploys the root browser app to GitHub Pages when index.html changes on main. Set the repository's **Settings → Pages → Build and deployment → Source** to **GitHub Actions** before the first deployment.
