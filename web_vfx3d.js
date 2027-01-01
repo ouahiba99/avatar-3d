@@ -1,0 +1,803 @@
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js";
+
+const TAU = Math.PI * 2;
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const damp = (a, b, lambda, dt) => THREE.MathUtils.damp(a, b, lambda, dt);
+const smoothstep = (a, b, v) => {
+  const t = clamp((v - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+const PALETTES = {
+  air: ["#d7f3ff", "#7bcfff", "#ffffff", "#4e99d6"],
+  water: ["#37c8e8", "#8af0ff", "#e3ffff", "#1686b9"],
+  fire: ["#ff5637", "#ff9b38", "#fff2a3", "#bf321e"],
+  earth: ["#a47d53", "#d0ad7d", "#ead6ad", "#627b55"]
+};
+const asColor = value => new THREE.Color(value);
+const tmpObject = new THREE.Object3D();
+const tmpColor = new THREE.Color();
+
+function makeGlowTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 128;
+  const g = canvas.getContext("2d");
+  const gradient = g.createRadialGradient(64, 64, 1, 64, 64, 64);
+  gradient.addColorStop(0, "rgba(255,255,255,1)");
+  gradient.addColorStop(0.18, "rgba(255,255,255,.92)");
+  gradient.addColorStop(0.46, "rgba(255,255,255,.28)");
+  gradient.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = gradient;
+  g.fillRect(0, 0, 128, 128);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+const glowTexture = makeGlowTexture();
+
+class ParticleField {
+  constructor(parent, capacity = 210) {
+    this.capacity = capacity;
+    this.cursor = 0;
+    this.items = Array.from({ length: capacity }, () => ({
+      position: new THREE.Vector3(0, -1000, 0),
+      velocity: new THREE.Vector3(),
+      life: 0,
+      maxLife: 1,
+      size: 1,
+      color: new THREE.Color("#ffffff"),
+      gravity: 0.0,
+      drag: 0.985
+    }));
+    const positions = new Float32Array(capacity * 3);
+    const colors = new Float32Array(capacity * 3);
+    const sizes = new Float32Array(capacity);
+    this.geometry = new THREE.BufferGeometry();
+    this.geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    this.geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    this.geometry.setAttribute("aSize", new THREE.BufferAttribute(sizes, 1));
+    this.material = new THREE.PointsMaterial({
+      size: 0.24,
+      map: glowTexture,
+      transparent: true,
+      opacity: 0.88,
+      vertexColors: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      sizeAttenuation: true,
+      alphaTest: 0.015
+    });
+    this.points = new THREE.Points(this.geometry, this.material);
+    this.points.frustumCulled = false;
+    parent.add(this.points);
+    this.palette = PALETTES.air.map(asColor);
+    this.positionAttribute = this.geometry.getAttribute("position");
+    this.colorAttribute = this.geometry.getAttribute("color");
+  }
+
+  setElement(element) {
+    this.palette = PALETTES[element].map(asColor);
+  }
+
+  emit(count, origin, direction, options = {}) {
+    const spread = options.spread ?? 0.48;
+    const speed = options.speed ?? 1.5;
+    const life = options.life ?? 0.72;
+    const gravity = options.gravity ?? 0;
+    const drag = options.drag ?? 0.986;
+    const depthSpread = options.depthSpread ?? 0.45;
+    const palette = options.palette || this.palette;
+    const side = new THREE.Vector3(-direction.y, direction.x, 0.15).normalize();
+    for (let n = 0; n < count; n++) {
+      const item = this.items[this.cursor];
+      this.cursor = (this.cursor + 1) % this.capacity;
+      const s = (Math.random() - 0.5) * 2;
+      const t = (Math.random() - 0.5) * 2;
+      item.position.copy(origin).addScaledVector(side, s * spread)
+        .add(new THREE.Vector3((Math.random() - 0.5) * spread,
+          (Math.random() - 0.5) * spread, (Math.random() - 0.5) * depthSpread));
+      item.velocity.copy(direction).multiplyScalar(speed * (0.38 + Math.random() * 0.95));
+      item.velocity.addScaledVector(side, s * speed * 0.82);
+      item.velocity.z += t * speed * 0.34;
+      item.velocity.y += options.lift ?? 0;
+      item.life = life * (0.72 + Math.random() * 0.72);
+      item.maxLife = item.life;
+      item.size = 0.48 + Math.random() * 1.18;
+      item.color.copy(palette[Math.floor(Math.random() * palette.length)]);
+      item.gravity = gravity;
+      item.drag = drag;
+    }
+  }
+
+  update(dt, time) {
+    const positions = this.positionAttribute.array;
+    const colors = this.colorAttribute.array;
+    const sizes = this.geometry.getAttribute("aSize").array;
+    for (let i = 0; i < this.capacity; i++) {
+      const p = this.items[i];
+      const k = i * 3;
+      if (p.life > 0) {
+        p.life -= dt;
+        const fade = clamp(p.life / p.maxLife, 0, 1);
+        p.velocity.y += p.gravity * dt;
+        p.velocity.multiplyScalar(Math.pow(p.drag, dt * 60));
+        p.position.addScaledVector(p.velocity, dt);
+        p.position.z += Math.sin(time * 2.1 + i * 1.71) * dt * 0.035;
+        positions[k] = p.position.x;
+        positions[k + 1] = p.position.y;
+        positions[k + 2] = p.position.z;
+        colors[k] = p.color.r * fade;
+        colors[k + 1] = p.color.g * fade;
+        colors[k + 2] = p.color.b * fade;
+        sizes[i] = p.size * (0.65 + (1 - fade) * 0.5);
+      } else {
+        positions[k] = 0;
+        positions[k + 1] = -1000;
+        positions[k + 2] = 0;
+        colors[k] = colors[k + 1] = colors[k + 2] = 0;
+        sizes[i] = 0;
+      }
+    }
+    this.positionAttribute.needsUpdate = true;
+    this.colorAttribute.needsUpdate = true;
+    this.geometry.getAttribute("aSize").needsUpdate = true;
+  }
+
+  clear() {
+    this.items.forEach(p => { p.life = 0; });
+  }
+
+  dispose() {
+    this.geometry.dispose();
+    this.material.dispose();
+  }
+}
+
+function createRibbon(parent, segments, material, name) {
+  const geometry = new THREE.BufferGeometry();
+  const positions = new Float32Array((segments + 1) * 2 * 3);
+  const uvs = new Float32Array((segments + 1) * 2 * 2);
+  const indices = [];
+  for (let i = 0; i <= segments; i++) {
+    const u = i / segments;
+    uvs[i * 4] = u;
+    uvs[i * 4 + 1] = 0;
+    uvs[i * 4 + 2] = u;
+    uvs[i * 4 + 3] = 1;
+    if (i < segments) {
+      const a = i * 2;
+      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+  }
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = name;
+  mesh.frustumCulled = false;
+  parent.add(mesh);
+  mesh.userData.segments = segments;
+  return mesh;
+}
+
+function updateRibbon(mesh, points, width, phase = 0, taperPower = 0.8) {
+  const segments = mesh.userData.segments;
+  const position = mesh.geometry.getAttribute("position");
+  const array = position.array;
+  const cameraDirection = new THREE.Vector3(0, 0, 1);
+  for (let i = 0; i <= segments; i++) {
+    const p = points[Math.min(i, points.length - 1)];
+    const before = points[Math.max(0, i - 1)];
+    const after = points[Math.min(points.length - 1, i + 1)];
+    const tangent = after.clone().sub(before).normalize();
+    let side = tangent.clone().cross(cameraDirection);
+    if (side.lengthSq() < 0.0001) side.set(-tangent.y, tangent.x, 0);
+    side.normalize();
+    const u = i / segments;
+    const taper = Math.pow(Math.max(0.02, Math.sin(Math.PI * (0.04 + u * 0.96))), taperPower);
+    const half = width * taper * (0.68 + 0.32 * Math.sin(u * Math.PI));
+    const wave = Math.sin(u * 18 + phase) * 0.012;
+    const left = p.clone().addScaledVector(side, half).add(new THREE.Vector3(0, 0, wave));
+    const right = p.clone().addScaledVector(side, -half).add(new THREE.Vector3(0, 0, -wave));
+    const k = i * 6;
+    array[k] = left.x; array[k + 1] = left.y; array[k + 2] = left.z;
+    array[k + 3] = right.x; array[k + 4] = right.y; array[k + 5] = right.z;
+  }
+  position.needsUpdate = true;
+  mesh.geometry.computeVertexNormals();
+  mesh.geometry.computeBoundingSphere();
+}
+
+function makeRock(seed, color) {
+  let state = seed >>> 0;
+  const random = () => {
+    state = (1664525 * state + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+  const geometry = new THREE.DodecahedronGeometry(0.25 + random() * 0.1, 0);
+  const pos = geometry.getAttribute("position");
+  for (let i = 0; i < pos.count; i++) {
+    const scale = 0.78 + random() * 0.42;
+    pos.setXYZ(i, pos.getX(i) * scale, pos.getY(i) * scale, pos.getZ(i) * scale);
+  }
+  geometry.computeVertexNormals();
+  const material = new THREE.MeshStandardMaterial({
+    color,
+    roughness: 0.88,
+    metalness: 0.08,
+    flatShading: true
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  return mesh;
+}
+
+function makeElementGroup(parent, element) {
+  const group = new THREE.Group();
+  group.name = element + "-bending";
+  parent.add(group);
+  return group;
+}
+
+class HandEffect {
+  constructor(scene, id, quality) {
+    this.id = id;
+    this.root = new THREE.Group();
+    this.root.name = "hand-effect-" + id;
+    scene.add(this.root);
+    this.element = "air";
+    this.quality = quality;
+    this.lastCast = -10;
+    this.castAge = 10;
+    this.spin = 0;
+    this.energy = 0;
+
+    this.core = new THREE.Mesh(
+      new THREE.SphereGeometry(0.13, 24, 18),
+      new THREE.MeshPhysicalMaterial({
+        color: "#effbff",
+        emissive: "#54bce8",
+        emissiveIntensity: 1.25,
+        roughness: 0.18,
+        metalness: 0.06,
+        clearcoat: 1,
+        clearcoatRoughness: 0.12,
+        transparent: true,
+        opacity: 0.84,
+        depthWrite: false
+      })
+    );
+    this.root.add(this.core);
+    this.coreHalo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.32, 0.012, 10, 80),
+      new THREE.MeshBasicMaterial({ color: "#c4f3ff", transparent: true, opacity: 0.62 })
+    );
+    this.root.add(this.coreHalo);
+
+    this.particles = new ParticleField(this.root, quality === "high" ? 280 : quality === "low" ? 100 : 190);
+
+    this.groups = {};
+    this.groups.air = makeElementGroup(this.root, "air");
+    this.groups.water = makeElementGroup(this.root, "water");
+    this.groups.fire = makeElementGroup(this.root, "fire");
+    this.groups.earth = makeElementGroup(this.root, "earth");
+
+    this._buildAir();
+    this._buildWater();
+    this._buildFire();
+    this._buildEarth();
+    this.shock = new THREE.Mesh(
+      new THREE.TorusGeometry(0.7, 0.026, 10, 96),
+      new THREE.MeshBasicMaterial({ color: "#e8faff", transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    this.shock.rotation.x = 0.08;
+    this.root.add(this.shock);
+    this.shock.visible = false;
+    this.setElement("air");
+  }
+
+  _buildAir() {
+    const g = this.groups.air;
+    this.airRings = [];
+    const ringColors = ["#bfefff", "#78cfff", "#e7fbff"];
+    for (let i = 0; i < 4; i++) {
+      const material = new THREE.MeshBasicMaterial({
+        color: ringColors[i % ringColors.length],
+        transparent: true,
+        opacity: 0.28 + (i % 2) * 0.12,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.58 + i * 0.14, 0.018 + (i % 2) * 0.01, 10, 96), material);
+      ring.scale.set(1.18, 0.78, 1);
+      ring.rotation.set(i * 0.82, i * 0.46, i * 1.25);
+      ring.position.z = (i - 1.5) * 0.12;
+      g.add(ring);
+      this.airRings.push(ring);
+    }
+    this.airRibbons = [
+      createRibbon(g, 72, new THREE.MeshBasicMaterial({ color: "#b9edff", transparent: true, opacity: 0.64, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }), "air-stream-a"),
+      createRibbon(g, 72, new THREE.MeshBasicMaterial({ color: "#63b9ef", transparent: true, opacity: 0.38, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }), "air-stream-b")
+    ];
+    this.airAfterglow = new THREE.Mesh(
+      new THREE.SphereGeometry(0.52, 22, 18),
+      new THREE.MeshBasicMaterial({ color: "#83d9ff", transparent: true, opacity: 0.055, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    g.add(this.airAfterglow);
+  }
+
+  _buildWater() {
+    const g = this.groups.water;
+    this.waterRibbon = createRibbon(g, 112,
+      new THREE.MeshPhysicalMaterial({
+        color: "#43cde8",
+        emissive: "#087e9d",
+        emissiveIntensity: 0.42,
+        roughness: 0.12,
+        metalness: 0.12,
+        clearcoat: 1,
+        clearcoatRoughness: 0.04,
+        transparent: true,
+        opacity: 0.84,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      }), "water-current");
+    this.waterHighlight = createRibbon(g, 112,
+      new THREE.MeshBasicMaterial({ color: "#e4ffff", transparent: true, opacity: 0.7, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }), "water-specular-ribbon");
+    this.waterOrb = new THREE.Group();
+    g.add(this.waterOrb);
+    this.waterOrbCore = new THREE.Mesh(
+      new THREE.SphereGeometry(0.26, 32, 24),
+      new THREE.MeshPhysicalMaterial({
+        color: "#b4f8ff",
+        emissive: "#168da8",
+        emissiveIntensity: 0.48,
+        roughness: 0.045,
+        metalness: 0.02,
+        clearcoat: 1,
+        clearcoatRoughness: 0.025,
+        transparent: true,
+        opacity: 0.8
+      })
+    );
+    this.waterOrb.add(this.waterOrbCore);
+    this.waterOrbShell = new THREE.Mesh(
+      new THREE.SphereGeometry(0.35, 24, 18),
+      new THREE.MeshBasicMaterial({ color: "#80eaff", transparent: true, opacity: 0.13, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    this.waterOrb.add(this.waterOrbShell);
+    this.waterOrbit = new THREE.Mesh(
+      new THREE.TorusGeometry(0.48, 0.012, 10, 80),
+      new THREE.MeshBasicMaterial({ color: "#b9f8ff", transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    this.waterOrb.add(this.waterOrbit);
+  }
+
+  _buildFire() {
+    const g = this.groups.fire;
+    this.fireRibbons = [
+      createRibbon(g, 88, new THREE.MeshBasicMaterial({ color: "#b72b1f", transparent: true, opacity: 0.5, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }), "fire-outer-tongue"),
+      createRibbon(g, 88, new THREE.MeshBasicMaterial({ color: "#ff6a2d", transparent: true, opacity: 0.72, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }), "fire-middle-tongue"),
+      createRibbon(g, 88, new THREE.MeshBasicMaterial({ color: "#fff1a2", transparent: true, opacity: 0.86, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }), "fire-hot-core")
+    ];
+    this.fireCoil = new THREE.Mesh(
+      new THREE.TorusGeometry(0.28, 0.035, 10, 64),
+      new THREE.MeshBasicMaterial({ color: "#ff8b32", transparent: true, opacity: 0.68, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    g.add(this.fireCoil);
+  }
+
+  _buildEarth() {
+    const g = this.groups.earth;
+    this.rocks = [];
+    for (let i = 0; i < 9; i++) {
+      const palette = ["#8c6848", "#b28b5e", "#66513f", "#c0a17a", "#6f8060"];
+      const mesh = makeRock(1907 + i * 53 + this.id * 97, palette[i % palette.length]);
+      g.add(mesh);
+      const edge = new THREE.LineSegments(
+        new THREE.EdgesGeometry(mesh.geometry, 24),
+        new THREE.LineBasicMaterial({ color: "#d6bd91", transparent: true, opacity: 0.12 })
+      );
+      mesh.add(edge);
+      this.rocks.push({
+        mesh,
+        angle: i * TAU / 9,
+        radius: 0.8 + (i % 4) * 0.18,
+        size: 0.68 + (i % 3) * 0.2,
+        velocity: new THREE.Vector3(),
+        position: new THREE.Vector3(),
+        launched: false,
+        phase: i * 1.73
+      });
+    }
+    this.earthCore = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.18, 1),
+      new THREE.MeshStandardMaterial({ color: "#a9c38b", roughness: 0.62, metalness: 0.12, emissive: "#334f29", emissiveIntensity: 0.5, flatShading: true })
+    );
+    g.add(this.earthCore);
+  }
+
+  setElement(element) {
+    if (!PALETTES[element] || element === this.element) return;
+    this.element = element;
+    Object.entries(this.groups).forEach(([name, group]) => {
+      group.visible = name === element;
+    });
+    this.particles.setElement(element);
+    this.core.material.color.set(PALETTES[element][2]);
+    this.core.material.emissive.set(PALETTES[element][1]);
+    this.coreHalo.material.color.set(PALETTES[element][0]);
+  }
+
+  update(hand, element, dt, time) {
+    this.setElement(element);
+    this.root.visible = true;
+    const p = hand.position;
+    this.root.position.copy(p);
+    this.root.rotation.z = hand.angle || 0;
+    this.root.rotation.x = clamp(hand.normal?.x || 0, -1, 1) * 0.38;
+    this.root.rotation.y = clamp(hand.normal?.y || 0, -1, 1) * 0.32;
+    const speed = hand.speed || 0;
+    const speedN = clamp(speed / 5.5, 0, 1);
+    const charge = hand.charge || 0;
+    this.energy = damp(this.energy, Math.max(speedN * 0.58, charge, hand.castEvent ? 1 : 0), 5.5, dt);
+    this.spin += (hand.angularVelocity || 0) * dt;
+    this.castAge += dt;
+    this.core.scale.setScalar(0.72 + charge * 0.74 + this.energy * 0.22 + Math.sin(time * 4.2 + this.id) * 0.035);
+    this.core.material.opacity = 0.46 + this.energy * 0.36;
+    this.coreHalo.rotation.z += dt * (1.2 + speedN * 3.4);
+    this.coreHalo.scale.setScalar(0.86 + charge * 0.45 + Math.sin(time * 3.1) * 0.06);
+
+    if (hand.castEvent) {
+      this.lastCast = time;
+      this.castAge = 0;
+      this.shock.visible = true;
+      this.shock.scale.setScalar(0.26 + (hand.castStrength || 0) * 0.24);
+      this.particles.emit(element === "earth" ? 42 : 30, new THREE.Vector3(), hand.direction, {
+        speed: 2.1 + (hand.castStrength || 0) * 3.2,
+        spread: 0.42,
+        depthSpread: 0.8,
+        life: 0.86,
+        gravity: element === "fire" ? 0.4 : element === "earth" ? -1.8 : -0.12,
+        lift: element === "fire" ? 1.1 : 0
+      });
+      if (element === "earth") {
+        this.rocks.forEach((rock, i) => {
+          rock.launched = true;
+          rock.velocity.copy(hand.direction).multiplyScalar(2.0 + (i % 3) * 0.46);
+          rock.velocity.y += 1.1 + (i % 4) * 0.16;
+          rock.velocity.z += 0.28 + (i % 2) * 0.16;
+        });
+      }
+    }
+
+    if (this.castAge < 0.8) {
+      const t = this.castAge / 0.8;
+      this.shock.visible = true;
+      this.shock.scale.setScalar(0.28 + t * 3.2);
+      this.shock.material.opacity = (1 - t) * 0.58;
+      this.shock.material.color.set(PALETTES[element][1]);
+    } else {
+      this.shock.visible = false;
+    }
+
+    const moveDir = hand.direction || new THREE.Vector3(0, 1, 0);
+    if (speed > 0.35 && !hand.castEvent) {
+      const count = element === "fire" ? 4 : element === "water" ? 3 : 2;
+      this.particles.emit(count, new THREE.Vector3(0, 0, 0), moveDir, {
+        speed: 0.35 + speedN * 1.2,
+        spread: element === "air" ? 0.42 : 0.24,
+        depthSpread: 0.42,
+        life: element === "fire" ? 0.58 : 0.76,
+        gravity: element === "fire" ? 0.38 : element === "earth" ? -1.3 : 0
+      });
+    }
+
+    if (element === "air") this._updateAir(hand, dt, time, speedN);
+    if (element === "water") this._updateWater(hand, dt, time, speedN, charge);
+    if (element === "fire") this._updateFire(hand, dt, time, speedN, charge);
+    if (element === "earth") this._updateEarth(hand, dt, time, speedN);
+    this.particles.update(dt, time);
+  }
+
+  _updateAir(hand, dt, time, speedN) {
+    const g = this.groups.air;
+    const turn = hand.angularVelocity || 0;
+    this.airRings.forEach((ring, i) => {
+      const sign = i % 2 ? -1 : 1;
+      ring.rotation.x += dt * (0.65 + i * 0.27) * sign;
+      ring.rotation.y += dt * (0.48 + speedN * 1.45) * (i % 3 ? 1 : -1);
+      ring.rotation.z += dt * (0.82 + Math.abs(turn) * 0.2) * sign;
+      const pulse = 1 + Math.sin(time * 2.6 + i * 1.3) * 0.045 + speedN * 0.12;
+      ring.scale.set(1.18 * pulse, 0.78 * pulse, 1);
+      ring.material.opacity = 0.2 + speedN * 0.2 + (hand.openPalm ? 0.12 : 0);
+    });
+    const pathsA = [], pathsB = [];
+    const phase = time * (1.05 + speedN * 1.6) + this.spin * 0.28;
+    for (let i = 0; i <= 72; i++) {
+      const u = i / 72;
+      const a = -1.25 + u * TAU * 1.75 + phase;
+      const r = 0.18 + u * (0.78 + speedN * 0.36);
+      pathsA.push(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r * 0.76, Math.sin(a * 1.6) * 0.24));
+      const b = a + Math.PI * 0.82;
+      const rb = r * 0.82;
+      pathsB.push(new THREE.Vector3(Math.cos(b) * rb, Math.sin(b) * rb * 0.76, Math.cos(a * 1.25) * 0.28));
+    }
+    updateRibbon(this.airRibbons[0], pathsA, 0.068 + speedN * 0.035, phase);
+    updateRibbon(this.airRibbons[1], pathsB, 0.046 + speedN * 0.025, -phase, 0.9);
+    this.airAfterglow.scale.setScalar(0.74 + speedN * 0.2 + Math.sin(time * 3) * 0.05);
+    this.airAfterglow.material.opacity = 0.035 + speedN * 0.065;
+    if (Math.abs(hand.angularVelocity || 0) > 0.75) {
+      this.particles.emit(2, new THREE.Vector3(), hand.direction, {
+        speed: 0.5, spread: 0.6, depthSpread: 0.4, life: 0.95, gravity: 0
+      });
+    }
+  }
+
+  _updateWater(hand, dt, time, speedN, charge) {
+    const phase = time * (1.45 + speedN * 1.1) + this.spin * 0.18;
+    const points = [], highlight = [];
+    for (let i = 0; i <= 112; i++) {
+      const u = i / 112;
+      const a = phase + u * TAU * (1.35 + charge * 0.5);
+      const radius = 0.17 + u * (0.98 + speedN * 0.35);
+      const p = new THREE.Vector3(
+        Math.cos(a) * radius,
+        Math.sin(a) * radius * 0.78,
+        Math.sin(a * 1.7 - time * 2.2) * (0.18 + u * 0.3)
+      );
+      points.push(p);
+      highlight.push(new THREE.Vector3(p.x * 0.96, p.y * 0.96 + 0.025, p.z + 0.075));
+    }
+    updateRibbon(this.waterRibbon, points, 0.19 + speedN * 0.09, phase, 0.48);
+    updateRibbon(this.waterHighlight, highlight, 0.034, phase + 0.8, 0.5);
+    this.waterOrb.visible = charge > 0.025 || hand.twoHanded;
+    const orbScale = 0.48 + charge * 0.68 + (hand.twoHanded ? 0.35 : 0);
+    this.waterOrb.scale.setScalar(orbScale);
+    this.waterOrb.rotation.set(time * 0.4, time * 0.7, time * 0.85);
+    this.waterOrb.position.set(0, 0, 0.15);
+    this.waterOrbit.rotation.x = 0.65 + Math.sin(time * 0.7) * 0.2;
+    this.waterOrbit.rotation.y = time * 1.5;
+    this.waterRibbon.material.opacity = 0.64 + speedN * 0.18 + charge * 0.1;
+  }
+
+  _updateFire(hand, dt, time, speedN, charge) {
+    const direction = hand.direction || new THREE.Vector3(0, 1, 0);
+    const side = new THREE.Vector3(-direction.y, direction.x, 0.18).normalize();
+    const length = 0.85 + speedN * 1.45 + charge * 0.72;
+    this.fireRibbons.forEach((ribbon, layer) => {
+      const points = [];
+      const phase = time * (5.8 + layer * 1.2) + this.id * 1.7 + layer * 2.1;
+      for (let i = 0; i <= 88; i++) {
+        const u = i / 88;
+        const flicker = Math.sin(u * 17 + phase) * (0.025 + u * 0.13);
+        const split = Math.sin(u * 9 - phase * 0.44) * (0.04 + u * 0.12);
+        const p = new THREE.Vector3()
+          .addScaledVector(direction, u * length)
+          .addScaledVector(side, flicker + split * (layer - 1) * 0.45);
+        p.z += Math.sin(u * 12 + phase) * (0.035 + u * 0.12) + layer * 0.035;
+        points.push(p);
+      }
+      updateRibbon(ribbon, points, [0.28, 0.18, 0.075][layer] * (0.88 + charge * 0.38), phase, layer === 0 ? 0.42 : 0.72);
+      ribbon.material.opacity = [0.34, 0.58, 0.76][layer] * (0.86 + speedN * 0.28);
+    });
+    this.fireCoil.rotation.x += dt * (1.8 + speedN * 3);
+    this.fireCoil.rotation.y += dt * 2.4;
+    this.fireCoil.scale.setScalar(0.78 + charge * 0.42 + Math.sin(time * 8) * 0.05);
+    this.fireCoil.material.opacity = 0.48 + charge * 0.28;
+  }
+
+  _updateEarth(hand, dt, time, speedN) {
+    const fistScale = hand.fist ? 0.68 : hand.openPalm ? 1.2 : hand.pinching ? 0.82 : 1;
+    this.earthCore.rotation.set(time * 0.4, time * 0.8, time * 0.6);
+    this.earthCore.scale.setScalar(0.8 + speedN * 0.24 + (hand.fist ? 0.18 : 0));
+    this.rocks.forEach((rock, i) => {
+      const mesh = rock.mesh;
+      if (rock.launched) {
+        rock.velocity.y -= 3.6 * dt;
+        rock.velocity.multiplyScalar(Math.pow(0.965, dt * 60));
+        rock.position.addScaledVector(rock.velocity, dt);
+        if (rock.position.y < -1.75 || this.castAge > 1.5) {
+          rock.launched = false;
+          rock.position.multiplyScalar(0.2);
+          rock.velocity.multiplyScalar(0.1);
+        }
+      } else {
+        const angle = rock.angle + time * (0.72 + speedN * 0.22) * (i % 2 ? -1 : 1) + this.spin * 0.08;
+        const target = new THREE.Vector3(
+          Math.cos(angle) * rock.radius * fistScale,
+          Math.sin(angle) * rock.radius * 0.7 * fistScale + Math.sin(time * 2 + rock.phase) * 0.12,
+          Math.sin(angle * 1.6 + rock.phase) * 0.5
+        );
+        rock.position.lerp(target, 1 - Math.exp(-dt * (5.2 + speedN * 1.5)));
+      }
+      mesh.position.copy(rock.position);
+      mesh.rotation.x += dt * (0.8 + i * 0.035) * (i % 2 ? -1 : 1);
+      mesh.rotation.y += dt * (0.72 + speedN * 0.4);
+      mesh.rotation.z += dt * (0.42 + i * 0.04);
+      mesh.scale.setScalar(rock.size * (rock.launched ? 1.12 : 1) * (0.88 + speedN * 0.18));
+    });
+  }
+
+  dispose() {
+    this.particles.dispose();
+    this.root.traverse(obj => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) {
+        if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());
+        else obj.material.dispose();
+      }
+    });
+    this.root.removeFromParent();
+  }
+}
+
+export class ElementalStage {
+  constructor(canvas, quality = "high") {
+    this.canvas = canvas;
+    this.quality = quality;
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(34, 16 / 9, 0.1, 90);
+    this.camera.position.set(0, 0, 18);
+    this.camera.lookAt(0, 0, 0);
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      alpha: false,
+      antialias: true,
+      powerPreference: "high-performance",
+      preserveDrawingBuffer: false
+    });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.18;
+    this.renderer.setClearColor("#05090e", 1);
+    this.renderer.shadowMap.enabled = false;
+
+    this.scene.add(new THREE.HemisphereLight("#d9efff", "#30251d", 1.45));
+    const key = new THREE.DirectionalLight("#fff2d8", 2.15);
+    key.position.set(-4.5, 6, 9);
+    this.scene.add(key);
+    const fill = new THREE.PointLight("#58c9ff", 24, 18, 2);
+    fill.position.set(4, 2.5, 5);
+    this.scene.add(fill);
+    const warm = new THREE.PointLight("#ff8b46", 12, 14, 2);
+    warm.position.set(-5, -3, 4);
+    this.scene.add(warm);
+
+    this.videoMesh = null;
+    this.videoTexture = null;
+    this.effects = new Map();
+    this.pairGroup = new THREE.Group();
+    this.scene.add(this.pairGroup);
+    this.pairOrb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.27, 32, 24),
+      new THREE.MeshPhysicalMaterial({
+        color: "#bdf6ff",
+        emissive: "#42cae9",
+        emissiveIntensity: 1.25,
+        roughness: 0.08,
+        metalness: 0.04,
+        clearcoat: 1,
+        transparent: true,
+        opacity: 0.82
+      })
+    );
+    this.pairGroup.add(this.pairOrb);
+    this.pairShell = new THREE.Mesh(
+      new THREE.SphereGeometry(0.43, 24, 18),
+      new THREE.MeshBasicMaterial({ color: "#7ce7ff", transparent: true, opacity: 0.16, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    this.pairGroup.add(this.pairShell);
+    this.pairRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.62, 0.018, 10, 96),
+      new THREE.MeshBasicMaterial({ color: "#d8fbff", transparent: true, opacity: 0.66, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    this.pairGroup.add(this.pairRing);
+    this.pairGroup.visible = false;
+    this.lastHands = [];
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(canvas.parentElement || canvas);
+    this.setQuality(quality);
+    this.resize();
+  }
+
+  setVideo(video) {
+    if (this.videoTexture) this.videoTexture.dispose();
+    if (this.videoMesh) {
+      this.scene.remove(this.videoMesh);
+      this.videoMesh.geometry.dispose();
+      this.videoMesh.material.dispose();
+    }
+    this.videoTexture = new THREE.VideoTexture(video);
+    this.videoTexture.colorSpace = THREE.SRGBColorSpace;
+    this.videoTexture.minFilter = THREE.LinearFilter;
+    this.videoTexture.magFilter = THREE.LinearFilter;
+    this.videoMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(24, 13.5),
+      new THREE.MeshBasicMaterial({ map: this.videoTexture, toneMapped: false })
+    );
+    this.videoMesh.scale.x = -1;
+    this.videoMesh.position.set(0, 0, -4.8);
+    this.scene.add(this.videoMesh);
+  }
+
+  setQuality(quality) {
+    this.quality = quality;
+    const ratio = quality === "high" ? 1.7 : quality === "medium" ? 1.35 : 1;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, ratio));
+    this.resize();
+  }
+
+  resize() {
+    const host = this.canvas.parentElement || this.canvas;
+    const width = Math.max(1, host.clientWidth);
+    const height = Math.max(1, host.clientHeight);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(width, height, false);
+    const visibleHeight = 2 * this.camera.position.z * Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
+    const visibleWidth = visibleHeight * this.camera.aspect;
+    if (this.videoMesh) {
+      this.videoMesh.scale.set(-visibleWidth / 24, visibleHeight / 13.5, 1);
+    }
+    this.worldWidth = visibleWidth;
+    this.worldHeight = visibleHeight;
+  }
+
+  update(hands, element, dt, time) {
+    const seen = new Set();
+    for (const hand of hands) {
+      seen.add(hand.id);
+      let effect = this.effects.get(hand.id);
+      if (!effect) {
+        effect = new HandEffect(this.scene, hand.id, this.quality);
+        this.effects.set(hand.id, effect);
+      }
+      effect.update(hand, element, dt, time);
+    }
+    for (const [id, effect] of this.effects) {
+      if (!seen.has(id)) {
+        effect.root.visible = false;
+      }
+    }
+
+    if (hands.length >= 2) {
+      const a = hands[0].position, b = hands[1].position;
+      const midpoint = a.clone().add(b).multiplyScalar(0.5);
+      const distance = a.distanceTo(b);
+      this.pairGroup.visible = true;
+      this.pairGroup.position.copy(midpoint);
+      this.pairGroup.scale.setScalar(clamp(1.25 - distance * 0.12, 0.55, 1.18));
+      this.pairRing.rotation.x = Math.sin(time * 0.8) * 0.55;
+      this.pairRing.rotation.y = time * 1.35;
+      this.pairOrb.scale.setScalar(0.85 + Math.sin(time * 3.8) * 0.12);
+      hands.forEach(h => { h.twoHanded = true; });
+    } else {
+      this.pairGroup.visible = false;
+      hands.forEach(h => { h.twoHanded = false; });
+    }
+    this.lastHands = hands;
+  }
+
+  render() {
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  clear() {
+    this.effects.forEach(effect => effect.dispose());
+    this.effects.clear();
+    this.pairGroup.visible = false;
+  }
+
+  dispose() {
+    this.clear();
+    this.resizeObserver.disconnect();
+    if (this.videoTexture) this.videoTexture.dispose();
+    if (this.videoMesh) {
+      this.videoMesh.geometry.dispose();
+      this.videoMesh.material.dispose();
+    }
+    this.renderer.dispose();
+  }
+}
