@@ -3,81 +3,559 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#080d13">
-<meta name="description" content="Try Avatar 3D in your browser: webcam hand tracking and interactive elemental effects.">
-<title>Avatar 3D — Elemental Bending Lab</title>
+<meta name="theme-color" content="#071018">
+<meta name="description" content="A real-time 3D elemental movement lab powered by MediaPipe hand tracking and Three.js.">
+<title>Avatar 3D — Elemental Motion Lab</title>
 <style>
-:root{color-scheme:dark;--bg:#080d13;--panel:#101923;--line:#243342;--muted:#91a4b6;--text:#edf5fb;--accent:#73d5ff}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#183044 0,transparent 55%),var(--bg);color:var(--text);font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,sans-serif}
-button{font:inherit;color:inherit;cursor:pointer}.shell{max-width:1180px;margin:auto;padding:26px 22px 42px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:26px}.brand{display:flex;align-items:center;gap:12px}.mark{width:42px;height:42px;border:1px solid #456276;border-radius:13px;display:grid;place-items:center;background:linear-gradient(145deg,#1b3446,#0d1822);font-size:21px}.eyebrow{color:#83c9e8;text-transform:uppercase;letter-spacing:.17em;font-size:10px;font-weight:800}.brand h1{font-size:17px;margin:1px 0 0;letter-spacing:.02em}.tag{border:1px solid var(--line);border-radius:99px;padding:7px 11px;color:#a9bac8;font-size:11px}
-.intro{margin:0 0 20px}.intro h2{font-size:clamp(26px,4vw,42px);line-height:1.08;letter-spacing:-.04em;margin:0 0 10px}.intro p{margin:0;color:var(--muted);max-width:690px}
-.layout{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:16px}.stage-card,.side-card{background:linear-gradient(160deg,#121e29,#0c141d);border:1px solid var(--line);border-radius:18px;overflow:hidden}.stage-head{padding:14px 16px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line)}.stage-head strong{font-size:13px}.status{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:11px}.dot{width:7px;height:7px;border-radius:50%;background:#687887}.dot.live{background:#62e6a7;box-shadow:0 0 12px #62e6a788}
-.viewport{position:relative;aspect-ratio:16/9;background:#05090e;overflow:hidden}.viewport canvas{width:100%;height:100%;display:block}.placeholder{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;background:radial-gradient(ellipse at center,#142a39 0,transparent 68%)}.placeholder[hidden]{display:none}.placeholder-inner{max-width:340px}.camera-icon{font-size:34px;margin-bottom:10px}.placeholder h3{font-size:19px;margin:0 0 7px}.placeholder p{font-size:12px;color:#9db0bf;margin:0 0 17px}.primary{border:0;border-radius:10px;background:#d7f2ff;color:#07111a;padding:10px 16px;font-weight:800}.primary:disabled{opacity:.55;cursor:wait}.stage-foot{padding:12px 15px;display:flex;justify-content:space-between;gap:12px;align-items:center;color:var(--muted);font-size:11px}.stage-foot kbd{border:1px solid #3b4b58;border-radius:5px;padding:2px 6px;color:#dce8ef}
-.side{display:flex;flex-direction:column;gap:14px}.side-card{padding:16px}.side-card h3{font-size:12px;text-transform:uppercase;letter-spacing:.13em;color:#a9bdcc;margin:0 0 13px}.elements{display:grid;grid-template-columns:1fr 1fr;gap:8px}.element{border:1px solid #2b3b49;border-radius:11px;background:#0c151e;padding:11px 9px;text-align:left;transition:.18s}.element:hover{border-color:#70899b}.element.active{border-color:var(--element);background:color-mix(in srgb,var(--element) 13%,#0c151e);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--element) 25%,transparent)}.element span{display:block;font-size:19px}.element b{display:block;font-size:12px;margin-top:4px}.element small{color:var(--muted);font-size:10px}.controls{display:grid;gap:9px}.control-row{display:flex;justify-content:space-between;align-items:center;color:#b6c5d0;font-size:12px}.control-row select{background:#0a121a;border:1px solid #344553;color:var(--text);border-radius:7px;padding:6px 8px}.secondary{border:1px solid #344553;background:#111d28;border-radius:9px;padding:9px 11px;font-size:12px}.secondary:hover{border-color:#7690a3}.hint{font-size:11px;color:var(--muted);margin:0}.gesture{padding:10px;border-radius:9px;background:#0a141d;border:1px solid #223342;color:#d4e1e9;font-size:12px}.gesture strong{color:#8dd9ff}.note{margin-top:16px;border:1px solid #263746;background:#0d1720;border-radius:13px;padding:13px 15px;color:#9eafbd;font-size:11px}.note b{color:#dce8ef}.footer{display:flex;justify-content:space-between;gap:12px;margin-top:20px;color:#718596;font-size:11px}.footer a{color:#9ddcff;text-decoration:none}.footer a:hover{text-decoration:underline}
-@media(max-width:800px){.layout{grid-template-columns:1fr}.side{display:grid;grid-template-columns:1fr 1fr}.side-card:first-child{grid-column:1/-1}.tag{display:none}}@media(max-width:520px){.shell{padding:18px 13px 30px}.side{display:flex}.stage-foot{align-items:flex-start;flex-direction:column}.viewport{aspect-ratio:4/3}.footer{flex-direction:column}}
+:root{color-scheme:dark;--bg:#071018;--panel:#0e1a24;--panel2:#101f2b;--line:#263b4a;--muted:#94a9b8;--text:#edf7fc;--accent:#8bdbff;--element:#8bdbff}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 48% -22%,#1c394b 0,transparent 48%),linear-gradient(180deg,#08121b,#060c12 76%);color:var(--text);font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+button,select{font:inherit;color:inherit}
+button{cursor:pointer}
+.shell{max-width:1440px;margin:auto;padding:24px clamp(14px,3vw,40px) 42px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:18px;padding-bottom:22px;border-bottom:1px solid #20313d}
+.brand{display:flex;align-items:center;gap:12px}
+.mark{width:42px;height:42px;display:grid;place-items:center;border:1px solid #4b7186;border-radius:13px;background:linear-gradient(145deg,#1c394a,#0b1923);color:#d9f5ff;font-size:22px;box-shadow:0 10px 30px #0005}
+.eyebrow{font-size:9px;font-weight:800;letter-spacing:.2em;text-transform:uppercase;color:#83cce9}
+.brand h1{font-size:15px;letter-spacing:.09em;margin:1px 0 0}
+.top-meta{display:flex;align-items:center;gap:9px;color:#9eb2c0;font-size:10px;letter-spacing:.12em;text-transform:uppercase}
+.pill{border:1px solid #294150;background:#0d1a24;border-radius:99px;padding:7px 11px}
+.pill b{color:#d6f3ff}
+.dot{display:inline-block;width:7px;height:7px;margin-right:7px;background:#6b7a85;border-radius:50%}.dot.live{background:#53e1a2;box-shadow:0 0 12px #53e1a2aa}
+.intro{display:flex;justify-content:space-between;align-items:flex-end;gap:30px;padding:27px 0 22px}
+.intro-copy{max-width:730px}
+.intro h2{font-size:clamp(29px,4.2vw,48px);line-height:1.02;letter-spacing:-.045em;margin:0 0 12px}
+.intro h2 span{color:#91dcff}
+.intro p{margin:0;color:var(--muted);max-width:700px;font-size:13px}
+.intro-side{text-align:right;color:#7f96a7;font-size:10px;letter-spacing:.11em;text-transform:uppercase;white-space:nowrap}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:16px;align-items:start}
+.stage-card,.panel{border:1px solid var(--line);border-radius:17px;background:linear-gradient(155deg,#12212c,#0b151e 75%);box-shadow:0 18px 55px #0003;overflow:hidden}
+.stage-head{display:flex;justify-content:space-between;align-items:center;padding:13px 16px;border-bottom:1px solid #263a48}
+.stage-title{font-size:11px;font-weight:800;letter-spacing:.11em}
+.stage-sub{font-size:10px;color:#8da4b4}
+.status{font-size:10px;color:#a9bbc7;white-space:nowrap}
+.viewport{position:relative;aspect-ratio:16/9;min-height:290px;background:#05090e;overflow:hidden}
+.viewport canvas{width:100%;height:100%;display:block}
+.viewport:after{content:"";pointer-events:none;position:absolute;inset:0;background:linear-gradient(180deg,#07121a66,transparent 22%,transparent 78%,#03080d77);box-shadow:inset 0 0 90px #02070c66}
+.hud{position:absolute;z-index:2;left:15px;right:15px;top:13px;display:flex;justify-content:space-between;gap:10px;pointer-events:none}
+.hud span{border:1px solid #b9eaff3a;background:#07131c99;backdrop-filter:blur(10px);border-radius:7px;padding:5px 8px;color:#d8f4ff;font-size:9px;letter-spacing:.13em;text-transform:uppercase}
+.hud .gesture-hud{color:#d6edfa}
+.placeholder{position:absolute;z-index:3;inset:0;display:grid;place-items:center;text-align:center;padding:24px;background:radial-gradient(ellipse at center,#183347dd 0, #07111bdd 62%,#05090edc 100%)}
+.placeholder[hidden]{display:none}
+.placeholder-inner{max-width:390px}
+.camera-icon{font-size:38px;color:#b9eaff;margin-bottom:5px}
+.placeholder h3{font-size:19px;margin:0 0 7px}
+.placeholder p{font-size:12px;color:#a8bac7;margin:0 0 17px}
+.primary{border:1px solid #d7f4ff;border-radius:9px;background:linear-gradient(120deg,#d9f5ff,#8dd6fa);color:#07131b;padding:10px 17px;font-weight:850;box-shadow:0 6px 24px #6ecaff33}
+.primary:disabled{opacity:.55;cursor:wait}
+.stage-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 15px;color:#8ea3b2;font-size:10px}
+.stage-foot strong{color:#d8edf7;font-weight:600}
+.stage-foot kbd{font:inherit;border:1px solid #3a4e5c;background:#0a141d;border-radius:5px;padding:2px 6px;color:#d8eaf3}
+.side{display:flex;flex-direction:column;gap:13px}
+.panel{padding:15px}
+.panel h3{font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:#aac1cf;margin:0 0 12px}
+.elements{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.element{--accent:#8bdbff;display:flex;align-items:center;gap:9px;width:100%;text-align:left;padding:10px 9px;border:1px solid #2c414f;border-radius:10px;background:#0b1720;transition:border-color .18s,background .18s,transform .18s}
+.element:hover{border-color:#66899d;transform:translateY(-1px)}
+.element.active{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,#0b1720);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 24%,transparent)}
+.element .symbol{display:grid;place-items:center;width:29px;height:29px;border-radius:8px;background:#ffffff0b;font-size:19px}
+.element b{display:block;font-size:11px}
+.element small{display:block;color:#93a8b7;font-size:9px}
+.controls{display:grid;gap:9px}
+.gesture{padding:10px 11px;border:1px solid #263e4d;border-radius:9px;background:#09151e}
+.gesture strong{color:#b7eaff;font-size:12px}
+.gesture span{color:#96aaba;font-size:10px}
+.control-row{display:flex;justify-content:space-between;align-items:center;gap:12px;color:#aebfca;font-size:11px}
+.control-row select{min-width:112px;background:#0a151e;border:1px solid #344c5b;border-radius:7px;color:#eff8fc;padding:6px 8px}
+.secondary{width:100%;border:1px solid #344c5a;border-radius:9px;background:#101e29;padding:9px 11px;text-align:left;font-size:11px;transition:border-color .18s,background .18s}
+.secondary:hover{border-color:#7fa3b8;background:#142633}
+.secondary:disabled{opacity:.42;cursor:not-allowed}
+.hint{margin:0;color:#8399a9;font-size:10px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stat{border:1px solid #263c4b;border-radius:8px;background:#0a151e;padding:8px 9px}
+.stat small{display:block;color:#879eae;font-size:8px;letter-spacing:.13em;text-transform:uppercase}
+.stat b{display:block;color:#e0f3fb;font-size:14px;font-variant-numeric:tabular-nums;margin-top:2px}
+.note{margin-top:15px;border:1px solid #263a48;background:#0b151e;border-radius:12px;padding:12px 14px;color:#8fa4b3;font-size:10px}
+.note b{color:#d8e9f2}
+.footer{display:flex;justify-content:space-between;gap:12px;margin-top:18px;color:#748999;font-size:10px}
+.footer a{color:#9edfff;text-decoration:none}.footer a:hover{text-decoration:underline}
+@media(max-width:980px){.layout{grid-template-columns:minmax(0,1fr) 280px}.intro-side{display:none}}
+@media(max-width:760px){.layout{grid-template-columns:1fr}.side{display:grid;grid-template-columns:1fr 1fr}.side .panel:first-child{grid-column:1/-1}.top-meta .pill:last-child{display:none}}
+@media(max-width:520px){.shell{padding:15px 11px 28px}.side{display:flex}.intro{padding:22px 0 17px}.stage-foot{align-items:flex-start;flex-direction:column}.viewport{aspect-ratio:4/3;min-height:250px}.footer{flex-direction:column}.top-meta{font-size:8px}.brand h1{font-size:12px}}
 </style>
 </head>
 <body>
 <div class="shell">
-<header class="top"><div class="brand"><div class="mark">✦</div><div><div class="eyebrow">Interactive experiment</div><h1>AVATAR 3D <span style="color:#7bcdf1">/</span> ELEMENTAL BENDING</h1></div></div><div class="tag">BROWSER DEMO · MEDIAPIPE HAND LANDMARKER</div></header>
-<section class="intro"><h2>Move your hands.<br><span style="color:#86d8ff">Shape the elements.</span></h2><p>A browser-based companion to the Avatar 3D Python project. Allow camera access, raise your hand and explore four elemental visual effects in real time.</p></section>
+<header class="top">
+  <div class="brand"><div class="mark">✦</div><div><div class="eyebrow">Real-time vision · procedural 3D</div><h1>AVATAR 3D <span style="color:#8edcff">/</span> ELEMENTAL MOTION LAB</h1></div></div>
+  <div class="top-meta"><span class="pill"><i class="dot" id="liveDot"></i><b id="statusText">SYSTEM IDLE</b></span><span class="pill">MEDIAPIPE + THREE.JS</span></div>
+</header>
+
+<section class="intro">
+  <div class="intro-copy"><h2>Move with intent.<br><span>Command the elements.</span></h2><p>A depth-aware 3D bending experience. Circular forms gather energy, momentum shapes the flow, and every element has its own physical language—from air spirals to water whips, flame tongues and inertial stone.</p></div>
+  <div class="intro-side">A live computer-vision experiment<br>On-device tracking · WebGL 2 renderer</div>
+</section>
+
 <main class="layout">
-<section class="stage-card"><div class="stage-head"><strong>LIVE INTERACTION STAGE</strong><div class="status"><i class="dot" id="liveDot"></i><span id="statusText">Camera not started</span></div></div>
-<div class="viewport"><canvas id="stage" width="1280" height="720"></canvas><div class="placeholder" id="placeholder"><div class="placeholder-inner"><div class="camera-icon">◎</div><h3>Enter the bending lab</h3><p>Your camera stream is processed locally in this browser. It is not uploaded to a server.</p><button class="primary" id="startBtn">Enable camera</button></div></div></div>
-<div class="stage-foot"><span id="trackingText">Waiting for camera permission</span><span><kbd>1</kbd> Fire&nbsp; <kbd>2</kbd> Water&nbsp; <kbd>3</kbd> Earth&nbsp; <kbd>4</kbd> Air&nbsp; <kbd>Space</kbd> Cast</span></div></section>
-<aside class="side">
-<section class="side-card"><h3>Choose an element</h3><div class="elements">
-<button class="element active" data-element="air" style="--element:#9bdcff"><span>〰️</span><b>Air</b><small>Vortex & crescents</small></button>
-<button class="element" data-element="water" style="--element:#36c8e9"><span>💧</span><b>Water</b><small>Flow & ribbons</small></button>
-<button class="element" data-element="fire" style="--element:#ff875c"><span>🔥</span><b>Fire</b><small>Flames & embers</small></button>
-<button class="element" data-element="earth" style="--element:#c6a47a"><span>◆</span><b>Earth</b><small>Orbiting stones</small></button>
-</div></section>
-<section class="side-card"><h3>Interaction</h3><div class="controls">
-<div class="gesture"><strong id="gestureName">No hand detected</strong><br><span id="gestureHint">Show your palm to the camera.</span></div>
-<div class="control-row"><label for="quality">Effect quality</label><select id="quality"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option></select></div>
-<button class="secondary" id="castBtn">✦ Cast element</button><button class="secondary" id="resetBtn">↺ Reset effects</button><button class="secondary" id="stopBtn" disabled>Stop camera</button>
-<p class="hint">Pinch and hold to charge. Release to cast. Move your hand to steer the effect.</p>
-</div></section>
-</aside></main>
-<div class="note"><b>Privacy:</b> Camera frames are analyzed locally by MediaPipe in your browser. This demo does not record, store or transmit video. Camera access requires HTTPS or localhost. <b>Compatibility:</b> use a recent Chrome or Edge browser for the best experience.</div>
-<footer class="footer"><span>Browser companion demo · Original desktop renderer remains Python + Panda3D.</span><a href="https://github.com/ouahiba99/avatar-3d" target="_blank" rel="noreferrer">View source on GitHub ↗</a></footer>
+  <section class="stage-card">
+    <div class="stage-head"><div><div class="stage-title">LIVE 3D INTERACTION STAGE</div><div class="stage-sub">Perspective scene · depth-aware particle simulation</div></div><div class="status" id="engineStatus">3D ENGINE STANDBY</div></div>
+    <div class="viewport" id="viewport">
+      <canvas id="stage" aria-label="3D elemental visual effects stage"></canvas>
+      <div class="hud"><span id="elementHud">AIR · CYCLONIC FLOW</span><span class="gesture-hud" id="trackingHud">WAITING FOR HANDS</span></div>
+      <div class="placeholder" id="placeholder"><div class="placeholder-inner"><div class="camera-icon">◎</div><h3>Enter the motion arena</h3><p>Your camera is processed locally. Raise one or both hands, form a gesture and move through a wide, comfortable range.</p><button class="primary" id="startBtn">Enable camera</button></div></div>
+    </div>
+    <div class="stage-foot"><span id="trackingText">Camera permission is required to begin.</span><span><kbd>1</kbd> Air&nbsp; <kbd>2</kbd> Water&nbsp; <kbd>3</kbd> Fire&nbsp; <kbd>4</kbd> Earth&nbsp; <kbd>Space</kbd> Cast</span></div>
+  </section>
+
+  <aside class="side">
+    <section class="panel"><h3>Choose your element</h3><div class="elements">
+      <button class="element active" data-element="air" style="--accent:#8bd9ff"><span class="symbol">〰</span><span><b>Air</b><small>Spiral · lift · sweep</small></span></button>
+      <button class="element" data-element="water" style="--accent:#40cce9"><span class="symbol">◒</span><span><b>Water</b><small>Whip · orbit · flow</small></span></button>
+      <button class="element" data-element="fire" style="--accent:#ff8752"><span class="symbol">✹</span><span><b>Fire</b><small>Drive · flare · burst</small></span></button>
+      <button class="element" data-element="earth" style="--accent:#c9ac7d"><span class="symbol">◆</span><span><b>Earth</b><small>Orbit · weight · launch</small></span></button>
+    </div></section>
+
+    <section class="panel"><h3>Motion & interaction</h3><div class="controls">
+      <div class="gesture"><strong id="gestureName">No hand detected</strong><br><span id="gestureHint">Show your palm to the camera to begin tracking.</span></div>
+      <div class="control-row"><label for="quality">Render quality</label><select id="quality"><option value="low">Performance</option><option value="medium">Balanced</option><option value="high" selected>Cinematic</option></select></div>
+      <button class="secondary" id="castBtn">✦ &nbsp; Cast / release energy</button>
+      <button class="secondary" id="resetBtn">↺ &nbsp; Reset effects</button>
+      <button class="secondary" id="stopBtn" disabled>■ &nbsp; Stop camera</button>
+      <p class="hint">Pinch and hold to charge. Release to cast. Open your palm to expand. Sweep or circle your hand to steer flow. Bring both hands together to form a shared conduit.</p>
+    </div></section>
+
+    <section class="panel"><h3>Live diagnostics</h3><div class="stats">
+      <div class="stat"><small>Hands tracked</small><b id="handCount">0 / 2</b></div>
+      <div class="stat"><small>Render rate</small><b id="fps">— FPS</b></div>
+      <div class="stat"><small>Active form</small><b id="gestureShort">IDLE</b></div>
+      <div class="stat"><small>Tracker</small><b id="trackerMode">OFFLINE</b></div>
+    </div></section>
+  </aside>
+</main>
+
+<div class="note"><b>Privacy:</b> Camera frames and hand landmarks are processed on your device. The webcam stream is not uploaded or recorded by this page. MediaPipe Tasks may send product-usage metrics; see its <a href="https://developers.google.com/mediapipe" target="_blank" rel="noreferrer">privacy information</a>. Camera access requires HTTPS or localhost. This is an experimental visual-effects system, not full-body motion capture.</div>
+<footer class="footer"><span>Avatar 3D · original procedural elemental effects inspired by circular martial-arts movement.</span><a href="https://github.com/ouahiba99/avatar-3d" target="_blank" rel="noreferrer">Source code ↗</a></footer>
 </div>
+
+<video id="webcam" playsinline muted autoplay style="display:none"></video>
+
 <script type="module">
-import { FilesetResolver, HandLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
-const $=s=>document.querySelector(s), canvas=$("#stage"),ctx=canvas.getContext("2d"),video=document.createElement("video");
-video.playsInline=true;video.muted=true;
-const colors={air:["#d9f5ff","#82cfff","#ffffff"],water:["#35cce9","#9df5ff","#e4ffff"],fire:["#ff6138","#ffb347","#fff0a6"],earth:["#9c7854","#c6a47a","#e6d2a7"]};
-let element="air",quality="medium",landmarker=null,stream=null,running=false,lastVideoTime=-1,lastPoint=null,handPoint=null,handSpeed=0,gesture="No hand detected",pinching=false,pinchStarted=0,charge=0,particles=[],lastCast=0,frame=0;
-const rand=(a,b)=>a+Math.random()*(b-a),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-function selectElement(name){element=name;document.querySelectorAll(".element").forEach(b=>b.classList.toggle("active",b.dataset.element===name));}
-document.querySelectorAll(".element").forEach(b=>b.addEventListener("click",()=>selectElement(b.dataset.element)));
-$("#quality").addEventListener("change",e=>quality=e.target.value);
-function spawn(x,y,power=1){const count=quality==="low"?12:quality==="high"?42:25;const palette=colors[element];for(let i=0;i<count;i++){const a=rand(0,Math.PI*2),v=rand(.7,4.2)*power;particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:rand(35,85),max:85,size:rand(2,8),color:palette[Math.floor(rand(0,palette.length))],phase:rand(0,6.28)});}if(particles.length>900)particles=particles.slice(-900);}
-function cast(){if(handPoint)spawn(handPoint.x,handPoint.y,1.9);lastCast=performance.now();}
-$("#castBtn").addEventListener("click",cast);
-$("#resetBtn").addEventListener("click",()=>{particles=[];charge=0;});
-function drawBackground(){ctx.fillStyle="#050a10";ctx.fillRect(0,0,1280,720);if(video.readyState>=2){ctx.save();ctx.translate(1280,0);ctx.scale(-1,1);const scale=Math.max(1280/video.videoWidth,720/video.videoHeight),w=video.videoWidth*scale,h=video.videoHeight*scale;ctx.drawImage(video,(1280-w)/2,(720-h)/2,w,h);ctx.restore();ctx.fillStyle="rgba(3,9,15,.22)";ctx.fillRect(0,0,1280,720);}else{ctx.fillStyle="#142331";ctx.fillRect(0,0,1280,720);}}
-function line(a,b,color,width=2){ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();}
-function drawHand(lm){const pts=lm.map(p=>({x:(1-p.x)*1280,y:p.y*720}));const links=[[0,1,2,3,4],[0,5,6,7,8],[0,9,10,11,12],[0,13,14,15,16],[0,17,18,19,20],[5,9,13,17,5]];ctx.save();ctx.lineCap="round";for(const chain of links){ctx.beginPath();chain.forEach((id,i)=>i?ctx.lineTo(pts[id].x,pts[id].y):ctx.moveTo(pts[id].x,pts[id].y));ctx.strokeStyle=colors[element][0];ctx.globalAlpha=.72;ctx.lineWidth=3;ctx.stroke();}for(const p of pts){ctx.beginPath();ctx.arc(p.x,p.y,4,0,Math.PI*2);ctx.fillStyle="#eafaff";ctx.fill();}ctx.restore();
-const palm=[0,5,9,13,17].reduce((o,i)=>({x:o.x+pts[i].x/5,y:o.y+pts[i].y/5}),{x:0,y:0});handPoint=palm;
-const wrist=pts[0],tips=[8,12,16,20],bases=[5,9,13,17];const extended=tips.filter((id,i)=>Math.hypot(pts[id].x-wrist.x,pts[id].y-wrist.y)>Math.hypot(pts[bases[i]].x-wrist.x,pts[bases[i]].y-wrist.y)*1.12).length;
-const pinchDist=Math.hypot(pts[4].x-pts[8].x,pts[4].y-pts[8].y);const isPinch=pinchDist<48;let next= isPinch?"Pinch / charge":extended>=4?"Open palm":extended<=1?"Fist":"Moving hand";
-if(isPinch&&!pinching)pinchStarted=performance.now();if(!isPinch&&pinching&&charge>.12)cast();pinching=isPinch;charge=isPinch?clamp((performance.now()-pinchStarted)/1400,0,1):0;
-if(lastPoint){handSpeed=Math.hypot(palm.x-lastPoint.x,palm.y-lastPoint.y);if(handSpeed>9&&Math.random()<.45)spawn(palm.x,palm.y,.45);}lastPoint=palm;gesture=next;
-ctx.beginPath();ctx.arc(palm.x,palm.y,18+charge*27,0,Math.PI*2);ctx.strokeStyle=colors[element][1];ctx.lineWidth=3;ctx.globalAlpha=.8;ctx.stroke();ctx.fillStyle="#fff";ctx.font="600 15px system-ui";ctx.fillText(next,palm.x+24,palm.y-20);if(charge){ctx.fillStyle="rgba(255,255,255,.2)";ctx.fillRect(palm.x-35,palm.y+34,70,5);ctx.fillStyle=colors[element][1];ctx.fillRect(palm.x-35,palm.y+34,70*charge,5);}
+import { FilesetResolver, HandLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/vision_bundle.mjs";
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js";
+import { ElementalStage } from "./web_vfx3d.js";
+
+const $ = selector => document.querySelector(selector);
+const video = $("#webcam");
+const canvas = $("#stage");
+const stage = new ElementalStage(canvas, "high");
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const distance2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const ELEMENT_INFO = {
+  air: ["AIR · CYCLONIC FLOW", "Air", "Circular motion gathers a rising vortex."],
+  water: ["WATER · CONTINUOUS FLOW", "Water", "A fluid current follows your wrist path."],
+  fire: ["FIRE · DRIVEN FLAME", "Fire", "Acceleration feeds a directional flame."],
+  earth: ["EARTH · INERTIAL STONE", "Earth", "Mass gathers, resists and launches with momentum."]
+};
+
+let element = "air";
+let quality = "high";
+let landmarker = null;
+let stream = null;
+let running = false;
+let frameRequest = 0;
+let lastVideoTime = -1;
+let lastTimestamp = 0;
+let lastFrameAt = performance.now();
+let fpsValue = 0;
+let manualCast = false;
+let nextHandId = 1;
+let tracks = new Map();
+let visibleHands = [];
+let videoFrameCount = 0;
+
+function chooseElement(name) {
+  if (!ELEMENT_INFO[name]) return;
+  element = name;
+  document.documentElement.style.setProperty("--element", name === "fire" ? "#ff8752" : name === "water" ? "#40cce9" : name === "earth" ? "#c9ac7d" : "#8bd9ff");
+  document.querySelectorAll(".element").forEach(button => button.classList.toggle("active", button.dataset.element === name));
+  $("#elementHud").textContent = ELEMENT_INFO[name][0];
+  $("#gestureHint").textContent = ELEMENT_INFO[name][2];
 }
-function drawEffects(t){if(handPoint){const [c1,c2,c3]=colors[element];if(element==="air"){for(let k=0;k<3;k++){ctx.beginPath();for(let i=0;i<90;i++){const a=i/89*Math.PI*3.7+t*.001*(k%2?-.7:.7)+k*2.1,r=25+i*1.15;const x=handPoint.x+Math.cos(a)*r,y=handPoint.y+Math.sin(a)*r*.65;if(!i)ctx.moveTo(x,y);else ctx.lineTo(x,y);}ctx.strokeStyle=c2;ctx.globalAlpha=.65;ctx.lineWidth=3;ctx.stroke();}}
-else if(element==="water"){ctx.beginPath();for(let i=0;i<80;i++){const a=i/79*Math.PI*2+t*.0015,r=62+Math.sin(a*3+t*.002)*14;const x=handPoint.x+Math.cos(a)*r,y=handPoint.y+Math.sin(a)*r*.7;if(!i)ctx.moveTo(x,y);else ctx.lineTo(x,y);}ctx.closePath();ctx.strokeStyle=c2;ctx.globalAlpha=.8;ctx.lineWidth=7;ctx.stroke();}
-else if(element==="fire"){for(let i=0;i<9;i++){const a=t*.002+i*Math.PI*2/9,x=handPoint.x+Math.cos(a)*34,y=handPoint.y+Math.sin(a)*24;ctx.beginPath();ctx.ellipse(x,y,7,20+Math.sin(t*.01+i)*6,a,0,Math.PI*2);ctx.fillStyle=i%2?c1:c2;ctx.globalAlpha=.75;ctx.fill();}}
-else{for(let i=0;i<8;i++){const a=t*.0007+i*Math.PI/4,r=70+Math.sin(t*.001+i)*9,x=handPoint.x+Math.cos(a)*r,y=handPoint.y+Math.sin(a)*r*.7;ctx.save();ctx.translate(x,y);ctx.rotate(a);ctx.fillStyle=i%3?c1:c2;ctx.globalAlpha=.92;ctx.beginPath();ctx.moveTo(-10,-8);ctx.lineTo(9,-12);ctx.lineTo(15,5);ctx.lineTo(-3,13);ctx.closePath();ctx.fill();ctx.restore();}}}
-ctx.globalAlpha=1;for(let i=particles.length-1;i>=0;i--){const p=particles[i];p.x+=p.vx;p.y+=p.vy;p.vx*=.985;p.vy=p.vy*.985+.018;p.life--;if(p.life<=0){particles.splice(i,1);continue;}ctx.globalAlpha=clamp(p.life/p.max,0,1)*.85;ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(p.x,p.y,p.size*(p.life/p.max),0,Math.PI*2);ctx.fill();}ctx.globalAlpha=1;}
-function updateUI(){const found=!!handPoint;$("#gestureName").textContent=found?gesture:"No hand detected";$("#gestureHint").textContent=found?(pinching?"Charging — release to cast":"Move your hand to guide the element"):"Show your palm to the camera.";$("#trackingText").textContent=found?"Hand tracked · "+gesture:"Camera active · looking for a hand";}
-function render(t){if(!running)return;requestAnimationFrame(render);drawBackground();handPoint=null;if(landmarker&&video.readyState>=2&&video.currentTime!==lastVideoTime){lastVideoTime=video.currentTime;const result=landmarker.detectForVideo(video,t);if(result.landmarks?.length){result.landmarks.forEach(drawHand);}else{lastPoint=null;handSpeed=0;gesture="No hand detected";}}
-drawEffects(t);updateUI();frame++;}
-async function start(){const btn=$("#startBtn");btn.disabled=true;btn.textContent="Loading hand tracking…";try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:1280},height:{ideal:720}},audio:false});video.srcObject=stream;await video.play();const vision=await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");landmarker=await HandLandmarker.createFromOptions(vision,{baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",delegate:"GPU"},runningMode:"VIDEO",numHands:2,minHandDetectionConfidence:.55,minHandPresenceConfidence:.5,minTrackingConfidence:.5});running=true;$("#placeholder").hidden=true;$("#liveDot").classList.add("live");$("#statusText").textContent="Camera live";$("#stopBtn").disabled=false;btn.textContent="Enable camera";requestAnimationFrame(render);}catch(err){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;btn.disabled=false;btn.textContent="Try again";$("#statusText").textContent="Could not start camera";$("#trackingText").textContent=err?.message||"Camera or model loading failed";console.error(err);}}
-function stop(){running=false;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;landmarker?.close();landmarker=null;handPoint=null;lastPoint=null;pinching=false;charge=0;$("#placeholder").hidden=false;$("#liveDot").classList.remove("live");$("#statusText").textContent="Camera stopped";$("#trackingText").textContent="Camera is off";$("#stopBtn").disabled=true;}
-$("#startBtn").addEventListener("click",start);$("#stopBtn").addEventListener("click",stop);
-window.addEventListener("keydown",e=>{if(["INPUT","SELECT","TEXTAREA"].includes(document.activeElement.tagName))return;const keys={"1":"fire","2":"water","3":"earth","4":"air"};if(keys[e.key])selectElement(keys[e.key]);if(e.code==="Space"){e.preventDefault();cast();}if(e.key.toLowerCase()==="r"){$("#resetBtn").click();}});
-drawBackground();
+document.querySelectorAll(".element").forEach(button => button.addEventListener("click", () => chooseElement(button.dataset.element)));
+$("#quality").addEventListener("change", event => {
+  quality = event.target.value;
+  stage.setQuality(quality);
+});
+
+function toMirroredPoint(point) {
+  return { x: 1 - point.x, y: point.y, z: point.z || 0 };
+}
+function averageLandmarks(landmarks, ids) {
+  const out = { x: 0, y: 0, z: 0 };
+  ids.forEach(id => {
+    out.x += landmarks[id].x / ids.length;
+    out.y += landmarks[id].y / ids.length;
+    out.z += (landmarks[id].z || 0) / ids.length;
+  });
+  return out;
+}
+function worldPalmNormal(world) {
+  if (!world || world.length < 18) return new THREE.Vector3(0, 0, 1);
+  const a = new THREE.Vector3(world[5].x - world[0].x, -(world[5].y - world[0].y), -world[5].z + world[0].z);
+  const b = new THREE.Vector3(world[17].x - world[0].x, -(world[17].y - world[0].y), -world[17].z + world[0].z);
+  const normal = a.cross(b);
+  return normal.lengthSq() > 1e-5 ? normal.normalize() : new THREE.Vector3(0, 0, 1);
+}
+function classifyPose(landmarks, track, dt) {
+  const p = landmarks.map(toMirroredPoint);
+  const palmScale = Math.max(distance2(p[0], p[9]), distance2(p[5], p[17]) * 0.72, 0.035);
+  const pinchRatio = distance2(p[4], p[8]) / palmScale;
+  const wasPinching = track.pinching;
+  const pinchWanted = track.pinching ? pinchRatio < 0.47 : pinchRatio < 0.30;
+  if (pinchWanted !== track.pinching) {
+    track.pinchDebounce += dt;
+    if (track.pinchDebounce > 0.055) {
+      track.pinching = pinchWanted;
+      track.pinchDebounce = 0;
+    }
+  } else {
+    track.pinchDebounce = 0;
+  }
+
+  const pairs = [[8, 6], [12, 10], [16, 14], [20, 18]];
+  let extended = 0;
+  pairs.forEach(([tip, pip]) => {
+    const tipReach = distance2(p[0], p[tip]);
+    const pipReach = distance2(p[0], p[pip]);
+    if (tipReach > pipReach * 1.075) extended++;
+  });
+  const open = extended >= 3 && !track.pinching;
+  const fist = extended <= 1 && !track.pinching;
+  track.poseDebounce += dt;
+  if (track.poseDebounce >= 0.065) {
+    track.openPalm = open;
+    track.fist = fist;
+    track.poseDebounce = 0;
+  }
+
+  if (track.pinching) track.charge = Math.min(1, track.charge + dt * 1.16);
+  else track.charge *= Math.exp(-dt * (track.fist ? 1.35 : 2.35));
+  const released = wasPinching && !track.pinching && track.charge > 0.10;
+  const label = track.pinching ? "PINCH · CHARGING" : track.fist ? "CLOSED · COMPRESS" : track.openPalm ? "OPEN · EXPAND" : "FLOW · STEER";
+  return { pinchRatio, released, label };
+}
+function findTrack(center, handedness, claimed) {
+  let best = null;
+  let bestDistance = 0.23;
+  for (const track of tracks.values()) {
+    if (claimed.has(track.id)) continue;
+    const d = Math.hypot(center.x - track.rawCenter.x, center.y - track.rawCenter.y);
+    const handednessPenalty = track.handedness && handedness && track.handedness !== handedness ? 0.065 : 0;
+    if (d + handednessPenalty < bestDistance) {
+      bestDistance = d + handednessPenalty;
+      best = track;
+    }
+  }
+  return best;
+}
+function createTrack(center, handedness) {
+  const track = {
+    id: nextHandId++,
+    handedness,
+    rawCenter: { ...center },
+    position: new THREE.Vector3(),
+    velocity: new THREE.Vector3(),
+    acceleration: new THREE.Vector3(),
+    angle: 0,
+    angularVelocity: 0,
+    pinching: false,
+    pinchDebounce: 0,
+    poseDebounce: 0,
+    openPalm: false,
+    fist: false,
+    charge: 0,
+    lastSeen: performance.now(),
+    lastSwipe: 0,
+    castCooldown: 0,
+    lastDirection: new THREE.Vector3(0, 1, 0),
+    stable: false
+  };
+  tracks.set(track.id, track);
+  return track;
+}
+function updateHandTracks(result, timestamp, dt) {
+  const landmarksList = result.landmarks || [];
+  const worldList = result.worldLandmarks || [];
+  const handednessList = result.handedness || [];
+  const claimed = new Set();
+  const hands = [];
+  const now = timestamp;
+  for (let i = 0; i < landmarksList.length; i++) {
+    const landmarks = landmarksList[i];
+    if (!landmarks || landmarks.length < 21) continue;
+    const centerRaw = averageLandmarks(landmarks, [0, 5, 9, 13, 17]);
+    const center = { x: 1 - centerRaw.x, y: centerRaw.y };
+    const handedness = handednessList[i]?.[0]?.categoryName || "Unknown";
+    let track = findTrack(center, handedness, claimed);
+    if (!track) track = createTrack(center, handedness);
+    claimed.add(track.id);
+    const elapsed = clamp((now - track.lastSeen) / 1000, 0.008, 0.08);
+    track.lastSeen = now;
+    track.rawCenter = center;
+    const target = new THREE.Vector3(
+      (0.5 - center.x) * stage.worldWidth * 0.88,
+      (0.5 - center.y) * stage.worldHeight * 0.88,
+      clamp(-(worldList[i]?.[9]?.z ?? centerRaw.z) * 2.25, -1.2, 1.65)
+    );
+    const rawStep = target.clone().sub(track.position);
+    const rawSpeed = rawStep.length() / elapsed;
+    const filter = 1 - Math.exp(-elapsed * (5.6 + Math.min(rawSpeed, 7.0) * 1.45));
+    const priorPosition = track.position.clone();
+    if (!track.stable) {
+      track.position.copy(target);
+      track.stable = true;
+    } else {
+      track.position.lerp(target, filter);
+    }
+    const measuredVelocity = track.position.clone().sub(priorPosition).multiplyScalar(1 / elapsed);
+    const velocityAlpha = 1 - Math.exp(-elapsed * 8.5);
+    track.velocity.lerp(measuredVelocity, velocityAlpha);
+    const measuredAcceleration = track.velocity.clone().sub(track._previousVelocity || new THREE.Vector3()).multiplyScalar(1 / elapsed);
+    track.acceleration.lerp(measuredAcceleration, 1 - Math.exp(-elapsed * 5.2));
+    track._previousVelocity = track.velocity.clone();
+
+    const mirrored = landmarks.map(toMirroredPoint);
+    const sideVector = new THREE.Vector2(mirrored[17].x - mirrored[5].x, mirrored[5].y - mirrored[17].y);
+    const rawAngle = Math.atan2(sideVector.y, sideVector.x);
+    let angleDelta = rawAngle - track.angle;
+    angleDelta = (angleDelta + Math.PI) % (Math.PI * 2) - Math.PI;
+    track.angularVelocity = lerp(track.angularVelocity, angleDelta / elapsed, 0.34);
+    track.angle += angleDelta * (1 - Math.exp(-elapsed * 10));
+    const pose = classifyPose(landmarks, track, elapsed);
+    track.castCooldown = Math.max(0, track.castCooldown - elapsed);
+    let castEvent = pose.released;
+    let castStrength = pose.released ? track.charge : 0;
+    if (!castEvent && track.openPalm && track.velocity.length() > 3.4 && track.castCooldown <= 0) {
+      castEvent = true;
+      castStrength = clamp(track.velocity.length() / 7, 0.25, 1);
+      track.castCooldown = 0.82;
+      track.lastSwipe = now;
+    }
+    const palm = mirrored[9], wrist = mirrored[0];
+    let palmDirection = new THREE.Vector3(
+      (palm.x - wrist.x) * stage.worldWidth,
+      -(palm.y - wrist.y) * stage.worldHeight,
+      0
+    );
+    if (palmDirection.lengthSq() < 1e-5) palmDirection.set(0, 1, 0);
+    palmDirection.normalize();
+    let movement = new THREE.Vector3(track.velocity.x, track.velocity.y, 0);
+    const speed = track.velocity.length();
+    if (movement.lengthSq() > 1e-5) movement.normalize();
+    const direction = speed > 0.58 ? movement.lerp(palmDirection, 0.3).normalize() : palmDirection;
+    track.lastDirection.copy(direction);
+    const normal = worldPalmNormal(worldList[i]);
+    const hand = {
+      id: track.id,
+      position: track.position,
+      velocity: track.velocity,
+      acceleration: track.acceleration,
+      speed,
+      angle: track.angle,
+      angularVelocity: track.angularVelocity,
+      normal,
+      direction,
+      charge: track.charge,
+      pinching: track.pinching,
+      fist: track.fist,
+      openPalm: track.openPalm,
+      castEvent,
+      castStrength,
+      handedness,
+      confidence: handednessList[i]?.[0]?.score ?? 1,
+      gesture: pose.label
+    };
+    hands.push(hand);
+  }
+  for (const [id, track] of tracks) {
+    if (!claimed.has(id) && now - track.lastSeen > 420) {
+      tracks.delete(id);
+    }
+  }
+  return hands;
+}
+
+function updateHUD(hands) {
+  $("#handCount").textContent = hands.length + " / 2";
+  $("#trackingHud").textContent = hands.length ? hands.length + " HAND" + (hands.length > 1 ? "S" : "") + " · TRACKING" : "WAITING FOR HANDS";
+  if (hands.length) {
+    const hand = hands[0];
+    $("#gestureName").textContent = hand.gesture;
+    $("#gestureHint").textContent = hand.pinching ? "Keep holding to charge, then release to cast." : hand.openPalm ? "Spread your fingers and guide the element with a broad sweep." : hand.fist ? "A closed fist compresses the energy field." : "Try a circular path, a fast sweep or a controlled pinch.";
+    $("#gestureShort").textContent = hand.pinching ? "CHARGING" : hand.castEvent ? "CAST" : hand.openPalm ? "EXPAND" : hand.fist ? "COMPRESS" : "FLOW";
+    $("#trackingText").textContent = "Tracking " + hands.length + " hand" + (hands.length > 1 ? "s" : "") + " · " + hand.handedness + " · " + hand.gesture.toLowerCase();
+  } else {
+    $("#gestureName").textContent = "No hand detected";
+    $("#gestureHint").textContent = "Show your palm to the camera to begin tracking.";
+    $("#gestureShort").textContent = "IDLE";
+    $("#trackingText").textContent = "Camera is live · waiting for a hand in frame.";
+  }
+}
+function renderLoop() {
+  if (!running) return;
+  frameRequest = requestAnimationFrame(renderLoop);
+  const now = performance.now();
+  const dt = clamp((now - lastFrameAt) / 1000, 0.001, 0.05);
+  lastFrameAt = now;
+  fpsValue = lerp(fpsValue || 60, 1 / dt, 0.08);
+  if (video.readyState >= 2 && video.currentTime !== lastVideoTime && landmarker) {
+    lastVideoTime = video.currentTime;
+    const timestamp = Math.max(now, lastTimestamp + 1);
+    lastTimestamp = timestamp;
+    let result;
+    try {
+      result = landmarker.detectForVideo(video, timestamp);
+    } catch (error) {
+      console.error("Hand tracking frame failed:", error);
+      result = { landmarks: [], worldLandmarks: [], handedness: [] };
+    }
+    visibleHands = updateHandTracks(result, timestamp, dt);
+    if (manualCast) {
+      visibleHands.forEach(hand => {
+        hand.castEvent = true;
+        hand.castStrength = Math.max(0.35, hand.charge);
+      });
+      manualCast = false;
+    }
+    videoFrameCount++;
+    updateHUD(visibleHands);
+  }
+  stage.update(visibleHands, element, dt, now / 1000);
+  stage.render();
+  if (videoFrameCount % 12 === 0) $("#fps").textContent = Math.round(fpsValue) + " FPS";
+}
+async function createLandmarker(vision) {
+  const modelAssetPath = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+  const options = {
+    baseOptions: { modelAssetPath, delegate: "GPU" },
+    runningMode: "VIDEO",
+    numHands: 2,
+    minHandDetectionConfidence: 0.58,
+    minHandPresenceConfidence: 0.52,
+    minTrackingConfidence: 0.55
+  };
+  try {
+    landmarker = await HandLandmarker.createFromOptions(vision, options);
+    $("#trackerMode").textContent = "GPU";
+  } catch (gpuError) {
+    console.warn("GPU delegate unavailable; retrying MediaPipe on CPU/WASM.", gpuError);
+    landmarker = await HandLandmarker.createFromOptions(vision, {
+      ...options,
+      baseOptions: { modelAssetPath, delegate: "CPU" }
+    });
+    $("#trackerMode").textContent = "CPU";
+  }
+}
+async function startCamera() {
+  const button = $("#startBtn");
+  button.disabled = true;
+  button.textContent = "Initializing camera & 3D…";
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error("Camera access is unavailable. Open this page over HTTPS in a recent browser.");
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        facingMode: "user",
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+        frameRate: { ideal: 30, max: 60 }
+      }
+    });
+    video.srcObject = stream;
+    await video.play();
+    stage.setVideo(video);
+    $("#engineStatus").textContent = "THREE.JS WEBGL LIVE";
+    const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm");
+    await createLandmarker(vision);
+    running = true;
+    lastVideoTime = -1;
+    lastTimestamp = 0;
+    lastFrameAt = performance.now();
+    tracks.clear();
+    visibleHands = [];
+    stage.clear();
+    $("#placeholder").hidden = true;
+    $("#liveDot").classList.add("live");
+    $("#statusText").textContent = "CAMERA LIVE";
+    $("#stopBtn").disabled = false;
+    $("#trackerMode").textContent += " · LIVE";
+    button.textContent = "Enable camera";
+    frameRequest = requestAnimationFrame(renderLoop);
+  } catch (error) {
+    console.error(error);
+    if (stream) stream.getTracks().forEach(track => track.stop());
+    stream = null;
+    video.srcObject = null;
+    button.disabled = false;
+    button.textContent = "Try again";
+    $("#statusText").textContent = "STARTUP FAILED";
+    $("#trackingText").textContent = error?.message || "Camera, WebGL or hand-model initialization failed.";
+    $("#engineStatus").textContent = "CHECK CAMERA / WEBGL";
+    $("#trackerMode").textContent = "ERROR";
+  }
+}
+function stopCamera() {
+  running = false;
+  if (frameRequest) cancelAnimationFrame(frameRequest);
+  if (stream) stream.getTracks().forEach(track => track.stop());
+  stream = null;
+  video.srcObject = null;
+  if (landmarker) landmarker.close();
+  landmarker = null;
+  tracks.clear();
+  visibleHands = [];
+  stage.clear();
+  if (stage.videoMesh) stage.videoMesh.visible = false;
+  $("#placeholder").hidden = false;
+  $("#liveDot").classList.remove("live");
+  $("#statusText").textContent = "SYSTEM IDLE";
+  $("#engineStatus").textContent = "3D ENGINE STANDBY";
+  $("#trackingHud").textContent = "WAITING FOR HANDS";
+  $("#trackingText").textContent = "Camera stopped.";
+  $("#handCount").textContent = "0 / 2";
+  $("#gestureName").textContent = "No hand detected";
+  $("#gestureShort").textContent = "IDLE";
+  $("#trackerMode").textContent = "OFFLINE";
+  $("#stopBtn").disabled = true;
+}
+function castNow() {
+  if (visibleHands.length) manualCast = true;
+}
+$("#startBtn").addEventListener("click", startCamera);
+$("#stopBtn").addEventListener("click", stopCamera);
+$("#castBtn").addEventListener("click", castNow);
+$("#resetBtn").addEventListener("click", () => {
+  tracks.clear();
+  visibleHands = [];
+  stage.clear();
+  updateHUD([]);
+});
+window.addEventListener("keydown", event => {
+  if (["INPUT", "SELECT", "TEXTAREA", "BUTTON"].includes(document.activeElement.tagName)) return;
+  const map = { "1": "air", "2": "water", "3": "fire", "4": "earth" };
+  if (map[event.key]) chooseElement(map[event.key]);
+  if (event.code === "Space" && running) {
+    event.preventDefault();
+    castNow();
+  }
+  if (event.key.toLowerCase() === "r") $("#resetBtn").click();
+});
+window.addEventListener("beforeunload", () => {
+  stopCamera();
+  stage.dispose();
+});
+stage.render();
 </script>
-</body></html>
+</body>
+</html>
