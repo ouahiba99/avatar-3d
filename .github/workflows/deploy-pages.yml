@@ -8,6 +8,8 @@ on:
       - "web_vfx3d.js"
       - "motion_core.mjs"
       - "vision_worker.js"
+      - "touchdesigner/bridge/**"
+      - ".github/workflows/deploy-pages.yml"
       - "README.md"
   workflow_dispatch:
 
@@ -33,8 +35,9 @@ jobs:
         uses: actions/configure-pages@v6
       - name: Prepare browser-only site
         run: |
-          mkdir -p _site
+          mkdir -p _site/touchdesigner/bridge
           cp index.html web_vfx3d.js motion_core.mjs vision_worker.js _site/
+          cp touchdesigner/bridge/browser_bridge.js _site/touchdesigner/bridge/
       - name: Upload site artifact
         uses: actions/upload-pages-artifact@v5
         with:
