@@ -140,9 +140,9 @@ button{cursor:pointer}
 <video id="webcam" playsinline muted autoplay style="display:none"></video>
 
 <script type="module">
-import { FilesetResolver, HandLandmarker, PoseLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/vision_bundle.mjs";
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js";
 import { ElementalStage } from "./web_vfx3d.js";
+import { OneEuroVectorFilter, RelativePalmDepth } from "./motion_core.mjs";
 
 const $ = selector => document.querySelector(selector);
 const video = $("#webcam");
@@ -150,7 +150,8 @@ const canvas = $("#stage");
 const stage = new ElementalStage(canvas, "high");
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const lerp = (a, b, t) => a + (b - a) * t;
-const distance2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+let videoAspect = 16 / 9;
+const distance2 = (a, b) => Math.hypot((a.x - b.x) * videoAspect, a.y - b.y);
 const ELEMENT_INFO = {
   air: ["AIR · CYCLONIC FLOW", "Air", "Circular motion gathers a rising vortex."],
   water: ["WATER · CONTINUOUS FLOW", "Water", "A fluid current follows your wrist path."],
@@ -160,11 +161,10 @@ const ELEMENT_INFO = {
 
 let element = "air";
 let quality = "high";
-let landmarker = null;
-let poseLandmarker = null;
-let poseResultCache = null;
-let poseCacheTime = 0;
-let lastPoseTimestamp = 0;
+let visionWorker = null;
+let inferencePending = false;
+let lastInferenceTimestamp = 0;
+let lastTrackTimestamp = 0;
 let stream = null;
 let running = false;
 let frameRequest = 0;
@@ -251,7 +251,7 @@ function classifyPose(landmarks, track, dt) {
 }
 function findTrack(center, handedness, claimed) {
   let best = null;
-  let bestDistance = 0.23;
+  let bestDistance = 0.30;
   for (const track of tracks.values()) {
     if (claimed.has(track.id)) continue;
     const d = Math.hypot(center.x - track.rawCenter.x, center.y - track.rawCenter.y);
@@ -284,6 +284,16 @@ function createTrack(center, handedness) {
     castCooldown: 0,
     lastDirection: new THREE.Vector3(0, 1, 0),
     stable: false,
+    positionFilter: new OneEuroVectorFilter(3, {
+      minCutoff: 1.35,
+      beta: 0.16,
+      derivativeCutoff: 1.0
+    }),
+    depthEstimator: new RelativePalmDepth({
+      adaptation: 0.18,
+      gain: 0.72,
+      limit: 0.48
+    }),
     pathHistory: [],
     circularStrength: 0,
     circularDirection: 1
@@ -377,17 +387,24 @@ function updateHandTracks(result, timestamp, dt, poseResult) {
     let track = findTrack(center, handedness, claimed);
     if (!track) track = createTrack(center, handedness);
     claimed.add(track.id);
-    const elapsed = clamp((now - track.lastSeen) / 1000, 0.008, 0.08);
+    const elapsed = clamp((now - track.lastSeen) / 1000, 0.008, 0.10);
     track.lastSeen = now;
     track.rawCenter = center;
-    const target = new THREE.Vector3(
-      (0.5 - center.x) * stage.worldWidth * 0.88,
-      (0.5 - center.y) * stage.worldHeight * 0.88,
-      clamp(-(worldList[i]?.[9]?.z ?? centerRaw.z) * 2.25, -1.2, 1.65)
+
+    // MediaPipe world-landmark Z is local to the hand centre, not camera depth.
+    // Estimate only relative depth from apparent palm size and keep it bounded.
+    const palmWidth = distance2(landmarks[5], landmarks[17]);
+    const palmLength = distance2(landmarks[0], landmarks[9]);
+    const palmScale = Math.max((palmWidth + palmLength) * 0.5, 1e-4);
+    const relativeDepth = track.depthEstimator.update(palmScale, elapsed);
+    const filteredImage = track.positionFilter.update(
+      [centerRaw.x, centerRaw.y, relativeDepth], elapsed
     );
-    const rawStep = target.clone().sub(track.position);
-    const rawSpeed = rawStep.length() / elapsed;
-    const filter = 1 - Math.exp(-elapsed * (5.6 + Math.min(rawSpeed, 7.0) * 1.45));
+    const anchorDepth = clamp(0.35 + filteredImage[2], -0.12, 0.82);
+    const target = stage.mapImageToWorld(
+      { x: filteredImage[0], y: filteredImage[1] }, anchorDepth
+    );
+
     const wasStable = track.stable;
     const priorPosition = track.position.clone();
     if (!wasStable) {
@@ -396,15 +413,16 @@ function updateHandTracks(result, timestamp, dt, poseResult) {
       track.acceleration.set(0, 0, 0);
       track.stable = true;
     } else {
-      track.position.lerp(target, filter);
+      track.position.copy(target);
     }
     const measuredVelocity = wasStable
       ? track.position.clone().sub(priorPosition).multiplyScalar(1 / elapsed)
       : new THREE.Vector3();
-    const velocityAlpha = 1 - Math.exp(-elapsed * 8.5);
-    track.velocity.lerp(measuredVelocity, velocityAlpha);
-    const measuredAcceleration = track.velocity.clone().sub(track._previousVelocity || new THREE.Vector3()).multiplyScalar(1 / elapsed);
-    track.acceleration.lerp(measuredAcceleration, 1 - Math.exp(-elapsed * 5.2));
+    track.velocity.lerp(measuredVelocity, 1 - Math.exp(-elapsed * 11.5));
+    const measuredAcceleration = track.velocity.clone().sub(
+      track._previousVelocity || new THREE.Vector3()
+    ).multiplyScalar(1 / elapsed);
+    track.acceleration.lerp(measuredAcceleration, 1 - Math.exp(-elapsed * 5.0));
     track._previousVelocity = track.velocity.clone();
     measureCircularMotion(track, now);
 
@@ -427,12 +445,9 @@ function updateHandTracks(result, timestamp, dt, poseResult) {
       track.castCooldown = 0.82;
       track.lastSwipe = now;
     }
-    const palm = mirrored[9], wrist = mirrored[0];
-    let palmDirection = new THREE.Vector3(
-      (palm.x - wrist.x) * stage.worldWidth,
-      -(palm.y - wrist.y) * stage.worldHeight,
-      0
-    );
+    const wristWorld = stage.mapImageToWorld(landmarks[0], anchorDepth);
+    const middleMcpWorld = stage.mapImageToWorld(landmarks[9], anchorDepth);
+    const palmDirection = middleMcpWorld.sub(wristWorld);
     if (palmDirection.lengthSq() < 1e-5) palmDirection.set(0, 1, 0);
     palmDirection.normalize();
     let movement = new THREE.Vector3(track.velocity.x, track.velocity.y, 0);
