@@ -866,6 +866,7 @@ async function startCamera() {
   }
 }
 function stopCamera() {
+  tdBridge.clear();
   running = false;
   if (frameRequest) cancelAnimationFrame(frameRequest);
   frameRequest = 0;
@@ -904,6 +905,7 @@ function castNow() {
 }
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
+    tdBridge.clear();
     if (frameRequest) cancelAnimationFrame(frameRequest);
     frameRequest = 0;
     if (stream) stream.getVideoTracks().forEach(track => { track.enabled = false; });
