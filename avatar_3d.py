@@ -2,13 +2,12 @@
 Avatar 3D — live webcam + procedural 3D elemental VFX.
 
 First milestone:
-- OpenCV captures and mirrors the webcam.
-- MediaPipe Hands tracks up to two hands.
-- Panda3D displays the webcam as a live background texture.
-- Procedural 3D rings, particles, water orbs, fire motes and earth rocks
-  follow each tracked palm.
-- Hand speed controls effect intensity.
-- Keys 1–4 switch elements; Q/Esc exits.
+ OpenCV captures and mirrors the webcam.
+ MediaPipe Hands tracks up to two hands.
+ Panda3D displays the webcam as a live background texture.
+ Separate procedural air, water, fire and earth renderers follow each palm.
+ Hand speed controls effect intensity.
+ Keys 1–4 switch elements; Q/Esc exits.
 
 Run with the avatar-env Python:
     python avatar_3d.py
@@ -26,62 +25,45 @@ import cv2
 import mediapipe as mp
 import numpy as np
 
+from air_effect import AirEffect
+from earth_effect import EarthEffect
+from effect_common import MAX_EFFECT_SPEED, OneEuroFilter, make_sphere
+from fire_effect import FireEffect
+from water_effect import WaterEffect
+from elemental_ui import ElementalUI
+from hand_interaction import HandInteractionController
+from performance_manager import PerformanceManager
+
 from direct.showbase.ShowBase import ShowBase
 from direct.task import Task
 from panda3d.core import (
     AmbientLight,
     CardMaker,
     DirectionalLight,
-    Geom,
-    GeomNode,
-    GeomTriangles,
-    GeomVertexData,
-    GeomVertexFormat,
-    GeomVertexWriter,
-    LineSegs,
     OrthographicLens,
-    Point3,
     Texture,
     TransparencyAttrib,
-    Vec3,
     Vec4,
     WindowProperties,
     loadPrcFileData,
 )
 
-# Set Panda3D defaults before ShowBase creates the window.
 loadPrcFileData("", "window-title Avatar 3D — Elemental Bending")
 loadPrcFileData("", "sync-video false")
 loadPrcFileData("", "show-frame-rate-meter true")
 loadPrcFileData("", "audio-library-name null")
 loadPrcFileData("", "framebuffer-srgb false")
-# Keep the 1280x720 webcam texture from being rescaled to a power of two.
 loadPrcFileData("", "textures-power-2 none")
-
-
-# ---------------------------------------------------------------------
-# CONFIG
-# ---------------------------------------------------------------------
 
 CAMERA_INDEX = 0
 CAMERA_WIDTH = 1280
 CAMERA_HEIGHT = 720
 MAX_HANDS = 2
-SMOOTHING = 0.30
 MAX_HAND_SPEED = 1800.0
-# A detection farther than this (fraction of width) is treated as a new hand.
 MATCH_DISTANCE = 0.25
-
-ELEMENT_COLORS = {
-    "air":   (0.78, 0.93, 1.00, 0.92),
-    "water": (0.12, 0.62, 1.00, 0.92),
-    "fire":  (1.00, 0.30, 0.045, 0.95),
-    "earth": (0.38, 0.72, 0.39, 0.95),
-}
-
-# The orthographic camera maps the hand image into this virtual plane.
 WORLD_HEIGHT = 9.0
 CAMERA_DISTANCE = 30.0
+TRACKING_GRACE_SECONDS = 0.18
 
 
 @dataclass
@@ -92,68 +74,21 @@ class HandState:
     vx: float
     vz: float
     speed: float
-
-
-# ---------------------------------------------------------------------
-# SMALL PROCEDURAL GEOMETRY HELPERS
-# ---------------------------------------------------------------------
-
-def make_sphere(parent, name, color, scale=0.08, segments=8, rings=6):
-    """Create a low-poly UV sphere using Panda3D geometry."""
-    fmt = GeomVertexFormat.getV3n3c4()
-    vdata = GeomVertexData(name, fmt, Geom.UHStatic)
-    vertex = GeomVertexWriter(vdata, "vertex")
-    normal = GeomVertexWriter(vdata, "normal")
-    colors = GeomVertexWriter(vdata, "color")
-    tris = GeomTriangles(Geom.UHStatic)
-
-    for j in range(rings + 1):
-        theta = math.pi * j / rings
-        st, ct = math.sin(theta), math.cos(theta)
-        for i in range(segments + 1):
-            phi = 2.0 * math.pi * i / segments
-            n = Vec3(st * math.cos(phi), st * math.sin(phi), ct)
-            vertex.addData3(n.x, n.y, n.z)
-            normal.addData3(n.x, n.y, n.z)
-            colors.addData4(*color)
-
-    row = segments + 1
-    for j in range(rings):
-        for i in range(segments):
-            a = j * row + i
-            b = a + row
-            tris.addVertices(a, b, a + 1)
-            tris.addVertices(a + 1, b, b + 1)
-
-    geom = Geom(vdata)
-    geom.addPrimitive(tris)
-    node = GeomNode(name)
-    node.addGeom(geom)
-    path = parent.attachNewNode(node)
-    path.setScale(scale)
-    path.setTwoSided(True)
-    path.setLightOff(1)
-    path.setTransparency(TransparencyAttrib.MAlpha)
-    return path
-
-
-def make_ring(parent, name, color, radius=0.8, thickness=2.5, segments=72):
-    """Create a smooth circular line in the camera-facing XZ plane."""
-    lines = LineSegs(name)
-    lines.setThickness(thickness)
-    lines.setColor(*color)
-    for i in range(segments + 1):
-        angle = math.tau * i / segments
-        point = Point3(math.cos(angle) * radius, 0,
-                       math.sin(angle) * radius)
-        if i == 0:
-            lines.moveTo(point)
-        else:
-            lines.drawTo(point)
-    path = parent.attachNewNode(lines.create())
-    path.setLightOff(1)
-    path.setTransparency(TransparencyAttrib.MAlpha)
-    return path
+    ax: float = 0.0
+    az: float = 0.0
+    rotation: float = 0.0
+    tracked: bool = True
+    pinch_ratio: float = 1.0
+    charge: float = 0.0
+    pinching: bool = False
+    fist: bool = False
+    open_palm: bool = False
+    gesture: str = "RELAXED"
+    confidence: float = 0.0
+    cast_event: bool = False
+    cast_strength: float = 0.0
+    cast_dx: float = 0.0
+    cast_dz: float = 1.0
 
 
 # ---------------------------------------------------------------------
@@ -164,134 +99,123 @@ class HandEffect:
     def __init__(self, parent, hand_id, element):
         self.root = parent.attachNewNode(f"hand-effect-{hand_id}")
         self.hand_id = hand_id
-        self.rings = []
-        self.particles = []
-        self.rocks = []
         self.element = None
+        self.particles = []
+        self.follow_pos = None
+        self.follow_velocity = np.zeros(2, dtype=np.float32)
+        self.still_time = 0.0
+        self.tracking_present = True
+        self.transition_duration = 0.22
+        self.transition_remaining = 0.0
 
-        # Stable, deterministic particle layout; animation is applied per frame.
         rng = random.Random(1000 + hand_id)
         for i in range(44):
-            phase = rng.random() * math.tau
-            radius = rng.uniform(0.55, 1.65)
-            height = rng.uniform(-0.75, 0.75)
             size = rng.uniform(0.025, 0.075)
             self.particles.append({
-                "phase": phase,
-                "radius": radius,
-                "height": height,
-                "size": size,
-                # White vertices, so the color scale gives the true color.
-                "node": make_sphere(
-                    self.root, f"particle-{i}", (1.0, 1.0, 1.0, 1.0), size
-                ),
-            })
-
-        for i in range(8):
-            size = rng.uniform(0.09, 0.20)
-            self.rocks.append({
                 "phase": rng.random() * math.tau,
-                "radius": rng.uniform(0.8, 1.6),
+                "radius": rng.uniform(0.55, 1.65),
+                "height": rng.uniform(-0.75, 0.75),
                 "size": size,
+                "drop_age": -1.0,
+                "drop_pos": np.zeros(2, dtype=np.float32),
+                "drop_vel": np.zeros(2, dtype=np.float32),
                 "node": make_sphere(
-                    self.root, f"rock-{i}",
-                    (0.36, 0.48, 0.31, 1.0), size, 7, 5
-                ),
+                    self.root, f"detail-{i}", (1.0, 1.0, 1.0, 1.0),
+                    size),
             })
 
+        self.renderers = {
+            "air": AirEffect(self.root, self.particles, hand_id),
+            "water": WaterEffect(self.root, self.particles, hand_id),
+            "fire": FireEffect(self.root, self.particles, hand_id),
+            "earth": EarthEffect(self.root, hand_id),
+        }
         self.set_element(element)
 
     def set_element(self, element):
         if element == self.element:
             return
+        if self.element is not None:
+            self.transition_remaining = self.transition_duration
         self.element = element
-
-        for ring in self.rings:
-            ring.removeNode()
-        self.rings.clear()
-
-        color = ELEMENT_COLORS[element]
-        ring_count = 4 if element in ("air", "water") else 3
-        for i in range(ring_count):
-            radius = 0.55 + i * 0.25
-            ring = make_ring(
-                self.root, f"{element}-ring-{i}",
-                color, radius, 1.4 + (i % 2) * 1.0
-            )
-            self.rings.append(ring)
-
-        for i, item in enumerate(self.particles):
-            if element == "fire":
-                c = (1.0, 0.18 + (i % 5) * 0.09, 0.025, 0.92)
-            elif element == "water":
-                c = (0.12, 0.55 + (i % 4) * 0.10, 1.0, 0.88)
-            elif element == "earth":
-                c = (0.32, 0.52 + (i % 4) * 0.07, 0.25, 0.95)
-            else:
-                c = (0.72, 0.90, 1.0, 0.85)
-            item["node"].setColorScale(*c)
-
-        for item in self.rocks:
-            if element == "earth":
-                item["node"].show()
-            else:
+        self.follow_pos = None
+        self.follow_velocity.fill(0.0)
+        self.still_time = 0.0
+        for name, renderer in self.renderers.items():
+            renderer.set_active(name == element and self.tracking_present)
+        if element == "earth":
+            for item in self.particles:
                 item["node"].hide()
 
-    def update(self, now, hand, element):
-        self.set_element(element)
-        self.root.setPos(hand.x, 0, hand.z)
-
-        speed_factor = min(hand.speed / 1000.0, 1.0)
-        pulse = 1.0 + 0.08 * math.sin(now * 5.0)
-
-        # Rotating 3D rings. The small Y rotation gives the effect depth.
-        for i, ring in enumerate(self.rings):
-            ring.setH(now * (45 + 30 * i) * (1 if i % 2 == 0 else -1))
-            ring.setP(18 * math.sin(now * 1.4 + i))
-            ring.setR(22 * math.cos(now * 1.1 + i * 0.8))
-            ring.setScale(pulse * (1.0 + speed_factor * 0.28))
-
-        # Distinct motion signatures for the four elements.
-        for i, item in enumerate(self.particles):
-            phase = item["phase"] + now * 1.2
-            radius = item["radius"] * (1.0 + speed_factor * 0.22)
-
-            if element == "air":
-                x = math.cos(phase) * radius
-                z = math.sin(phase * 1.35 + item["height"]) * radius * 0.72
-                y = math.sin(phase * 2.0) * 0.45
-            elif element == "water":
-                phase2 = phase * 0.72 + item["height"]
-                x = math.cos(phase) * radius * 0.92
-                z = math.sin(phase2) * radius * 0.78
-                y = math.sin(phase * 1.7) * 0.25
-            elif element == "fire":
-                rise = (now * 0.75 + i * 0.19) % 1.8
-                x = math.cos(phase * 1.4) * (0.25 + rise * 0.55)
-                z = -0.45 + rise * (1.0 + speed_factor * 0.5)
-                y = math.sin(phase) * 0.22
-            else:  # earth: heavier, slower orbiting debris
-                x = math.cos(phase * 0.48) * radius
-                z = math.sin(phase * 0.48) * radius * 0.65
-                y = math.sin(phase * 0.7) * 0.45
-
-            item["node"].setPos(x, y, z)
-            item["node"].setScale(item["size"] * (1.0 + speed_factor * 0.7))
-
-        if element != "earth":
+    def set_tracking_present(self, present):
+        if present == self.tracking_present:
             return
-        for i, item in enumerate(self.rocks):
-            phase = item["phase"] + now * 0.55
-            radius = item["radius"] * (1.0 + speed_factor * 0.18)
-            node = item["node"]
-            node.setPos(
-                math.cos(phase) * radius,
-                math.sin(phase * 1.7) * 0.55,
-                math.sin(phase) * radius * 0.72,
-            )
-            node.setH(now * (35 + i * 11))
-            node.setP(now * (22 + i * 7))
-            node.setScale(item["size"] * (1.0 + speed_factor * 0.35))
+        self.tracking_present = present
+        for name, renderer in self.renderers.items():
+            if present and getattr(renderer, "active", False) != (
+                    name == self.element):
+                renderer.set_active(name == self.element)
+            set_tracking_present = getattr(renderer, "set_tracking_present", None)
+            if set_tracking_present is not None:
+                set_tracking_present(present)
+
+    def _follow_hand(self, hand, dt):
+        target = np.array((hand.x, hand.z), dtype=np.float32)
+        if self.follow_pos is None:
+            self.follow_pos = target.copy()
+        steps = max(1, math.ceil(dt / 0.01))
+        step = dt / steps
+        for _ in range(steps):
+            acceleration = ((target - self.follow_pos) * 78.0
+                            - self.follow_velocity * 16.0)
+            self.follow_velocity += acceleration * step
+            self.follow_pos += self.follow_velocity * step
+        self.root.setPos(float(self.follow_pos[0]), 0,
+                         float(self.follow_pos[1]))
+        return self.follow_pos
+
+    def update(self, now, hand, element, dt=1 / 60,
+               pair_scale=1.0, pair_center=None, draw_pair_orb=True,
+               presence=1.0, air_scale=1.0):
+        self.set_element(element)
+        dt = min(max(dt, 1e-4), 0.1)
+        self.transition_remaining = max(0.0, self.transition_remaining - dt)
+        transition_alpha = (1.0 - self.transition_remaining
+                    / self.transition_duration)
+        effect_presence = presence * min(max(transition_alpha, 0.0), 1.0)
+        if element == "water":
+            self.renderers["water"].update(
+                now, dt, hand, pair_scale, pair_center, draw_pair_orb,
+            effect_presence)
+            return
+
+        origin = self._follow_hand(hand, dt)
+        speed_factor = min(math.hypot(hand.vx, hand.vz) / 8.0, 1.0)
+        self.still_time = (self.still_time + dt if speed_factor < 0.08
+                           else 0.0)
+        if element == "air":
+            self.renderers["air"].update(
+                now, dt, hand, origin, speed_factor, effect_presence, air_scale)
+        elif element == "fire":
+            self.renderers["fire"].update(
+                now, dt, hand, origin, speed_factor, effect_presence, pair_scale)
+        else:
+            self.renderers["earth"].update(
+                now, dt, hand, speed_factor, self.still_time, effect_presence,
+                pair_scale)
+
+    def destroy(self):
+        for renderer in self.renderers.values():
+            destroy = getattr(renderer, "destroy", None)
+            if destroy is not None:
+                destroy()
+        self.root.removeNode()
+
+    def set_quality(self, factor):
+        for renderer in self.renderers.values():
+            set_quality = getattr(renderer, "set_quality", None)
+            if set_quality is not None:
+                set_quality(factor)
 
 
 # ---------------------------------------------------------------------
@@ -301,6 +225,7 @@ class HandEffect:
 class Avatar3D(ShowBase):
     def __init__(self):
         super().__init__()
+        self.enableParticles()
         self.disableMouse()
         self.setBackgroundColor(0.015, 0.02, 0.035, 1)
 
@@ -312,7 +237,14 @@ class Avatar3D(ShowBase):
 
         self.element = "air"
         self.started = time.perf_counter()
+        self.last_frame_time = self.started
         self.previous = {}
+        self.position_filters = {}
+        self.previous_velocities = {}
+        self.filtered_accelerations = {}
+        self.hand_angles = {}
+        self.last_seen = {}
+        self.last_hand_states = {}
         self.effects = {}
         self.next_hand_id = 0
         self.frame_count = 0
@@ -341,17 +273,30 @@ class Avatar3D(ShowBase):
         self._setup_webcam_background()
         self._setup_3d_scene()
         self._setup_lighting()
+        self.interactions = HandInteractionController()
+        self.performance = PerformanceManager()
+        self.manual_cast_requested = False
+        self.debug_mode = False
+        self.ui = ElementalUI(
+            self.aspect2d, self.set_element, self.set_quality, self.set_debug)
+        self.ui.set_element(self.element)
 
-        self.accept("1", self.set_element, ["air"])
+        self.accept("1", self.set_element, ["fire"])
         self.accept("2", self.set_element, ["water"])
-        self.accept("3", self.set_element, ["fire"])
-        self.accept("4", self.set_element, ["earth"])
+        self.accept("3", self.set_element, ["earth"])
+        self.accept("4", self.set_element, ["air"])
+        # Handle AZERTY number-row characters as well as literal digits.
+        self.buttonThrowers[0].node().setKeystrokeEvent("keystroke")
+        self.accept("keystroke", self.on_key)
         self.accept("escape", self.user_exit)
         self.accept("q", self.user_exit)
+        self.accept("space", self.cast_active)
+        self.accept("r", self.reset_effects)
+        self.accept("d", self.toggle_debug)
 
         self.taskMgr.add(self.update_frame, "avatar-update")
         print("\nAVATAR 3D READY")
-        print("1 AIR | 2 WATER | 3 FIRE | 4 EARTH | Q/ESC QUIT")
+        print("1 FIRE | 2 WATER | 3 EARTH | 4 AIR | SPACE CAST | R RESET | D DEBUG | Q/ESC QUIT")
 
     def _setup_webcam_background(self):
         self.webcam_texture = Texture("live-webcam")
@@ -396,11 +341,47 @@ class Avatar3D(ShowBase):
         key_np.setHpr(-35, -45, 0)
         self.render.setLight(key_np)
 
+    def on_key(self, char):
+        layout_keys = {
+            "1": "fire", "&": "fire", "f": "fire",
+            "2": "water", "é": "water", "w": "water",
+            "3": "earth", '"': "earth", "e": "earth",
+            "4": "air", "'": "air", "a": "air",
+        }
+        element = layout_keys.get(char.lower())
+        if element is not None:
+            self.set_element(element)
+
     def set_element(self, element):
+        if element == self.element:
+            return
         self.element = element
         print(f"[AVATAR 3D] {element.upper()}BENDING ACTIVATED")
+        self.ui.set_element(element)
         for effect in self.effects.values():
             effect.set_element(element)
+
+    def set_quality(self, quality):
+        self.performance.set_quality(quality)
+        for effect in self.effects.values():
+            effect.set_quality(self.performance.particle_factor)
+        self.ui.set_quality(quality)
+
+    def set_debug(self, enabled):
+        self.debug_mode = bool(enabled)
+
+    def toggle_debug(self):
+        self.ui.set_debug(not self.ui.debug)
+
+    def cast_active(self):
+        self.manual_cast_requested = True
+
+    def reset_effects(self):
+        for effect in self.effects.values():
+            effect.destroy()
+        self.effects.clear()
+        self.last_hand_states.clear()
+        self.interactions.reset()
 
     @staticmethod
     def _fit_frame(frame):
@@ -417,10 +398,12 @@ class Avatar3D(ShowBase):
             frame = frame[y0:y0 + crop_h, :]
         return cv2.resize(frame, (CAMERA_WIDTH, CAMERA_HEIGHT))
 
-    def _match_hand(self, x, y, used):
+    def _match_hand(self, x, y, used, now):
         """Return the ID of the nearest previous hand, or a new ID."""
         best_id, best_dist = None, CAMERA_WIDTH * MATCH_DISTANCE
         for hand_id, (old_x, old_y, _) in self.previous.items():
+            if now - self.last_seen.get(hand_id, now) > TRACKING_GRACE_SECONDS:
+                continue
             dist = math.hypot(x - old_x, y - old_y)
             if hand_id not in used and dist < best_dist:
                 best_id, best_dist = hand_id, dist
@@ -443,38 +426,119 @@ class Avatar3D(ShowBase):
         active = set()
         now = time.perf_counter()
 
-        for landmarks in results.multi_hand_landmarks or []:
+        # Drop stale filter state only after the short reacquisition grace.
+        for old_id in list(self.previous):
+            if now - self.last_seen.get(old_id, now) > TRACKING_GRACE_SECONDS:
+                self.previous.pop(old_id, None)
+                self.position_filters.pop(old_id, None)
+                self.previous_velocities.pop(old_id, None)
+                self.filtered_accelerations.pop(old_id, None)
+                self.hand_angles.pop(old_id, None)
+
+        landmark_sets = results.multi_hand_landmarks or []
+        handedness_sets = results.multi_handedness or []
+        for index, landmarks in enumerate(landmark_sets):
             palm_ids = (0, 5, 9, 13, 17)
             px = float(np.mean([landmarks.landmark[i].x for i in palm_ids]))
             py = float(np.mean([landmarks.landmark[i].y for i in palm_ids]))
             raw_x, raw_y = px * w, py * h
 
-            hand_id = self._match_hand(raw_x, raw_y, active)
+            hand_id = self._match_hand(raw_x, raw_y, active, now)
             active.add(hand_id)
 
             if hand_id in self.previous:
                 old_x, old_y, old_t = self.previous[hand_id]
-                sx = old_x * (1 - SMOOTHING) + raw_x * SMOOTHING
-                sy = old_y * (1 - SMOOTHING) + raw_y * SMOOTHING
                 dt = max(now - old_t, 0.001)
+                filter_x, filter_y = self.position_filters[hand_id]
+                sx = filter_x.update(raw_x / w, now) * w
+                sy = filter_y.update(raw_y / h, now) * h
                 vx_px = (sx - old_x) / dt
                 vy_px = (sy - old_y) / dt
                 speed = min(math.hypot(vx_px, vy_px), MAX_HAND_SPEED)
             else:
                 sx, sy = raw_x, raw_y
+                dt = 1 / 60
                 vx_px = vy_px = speed = 0.0
+                filter_x = OneEuroFilter()
+                filter_y = OneEuroFilter()
+                sx = filter_x.update(raw_x / w, now) * w
+                sy = filter_y.update(raw_y / h, now) * h
+                self.position_filters[hand_id] = (filter_x, filter_y)
             self.previous[hand_id] = (sx, sy, now)
+            self.last_seen[hand_id] = now
 
             # Convert mirrored webcam pixel coordinates to Panda X/Z.
             world_width = WORLD_HEIGHT * w / h
-            detected.append(HandState(
+            velocity = np.array((vx_px / w * world_width,
+                                 -vy_px / h * WORLD_HEIGHT), dtype=np.float32)
+            speed_world = float(np.linalg.norm(velocity))
+            if speed_world > MAX_EFFECT_SPEED:
+                velocity *= MAX_EFFECT_SPEED / speed_world
+            previous_velocity = self.previous_velocities.get(
+                hand_id, np.zeros(2, dtype=np.float32))
+            raw_acceleration = (velocity - previous_velocity) / max(dt, 1e-3)
+            acceleration_alpha = 1.0 - math.exp(-12.0 * max(dt, 1e-3))
+            prior_acceleration = self.filtered_accelerations.get(
+                hand_id, np.zeros(2, dtype=np.float32))
+            acceleration = prior_acceleration + acceleration_alpha * (
+                raw_acceleration - prior_acceleration)
+            accel_len = float(np.linalg.norm(acceleration))
+            if accel_len > 180.0:
+                acceleration *= 180.0 / accel_len
+            self.previous_velocities[hand_id] = velocity.copy()
+            self.filtered_accelerations[hand_id] = acceleration.copy()
+
+            lm5, lm17 = landmarks.landmark[5], landmarks.landmark[17]
+            raw_rotation = math.atan2(-(lm17.y - lm5.y), lm17.x - lm5.x)
+            if hand_id in self.hand_angles:
+                old_rotation = self.hand_angles[hand_id]
+                angle_delta = (raw_rotation - old_rotation + math.pi) % math.tau - math.pi
+                rotation = old_rotation + angle_delta * (1.0 - math.exp(-10.0 * dt))
+            else:
+                rotation = raw_rotation
+            self.hand_angles[hand_id] = rotation
+
+            confidence = 1.0
+            if index < len(handedness_sets):
+                classes = handedness_sets[index].classification
+                if classes:
+                    confidence = float(classes[0].score)
+            interaction = self.interactions.update(
+                hand_id, landmarks.landmark, dt, confidence)
+            cast_direction = velocity.copy()
+            cast_len = float(np.linalg.norm(cast_direction))
+            if cast_len > 0.8:
+                cast_direction /= cast_len
+            else:
+                cast_direction = np.array((math.sin(rotation),
+                                           math.cos(rotation)),
+                                          dtype=np.float32)
+
+            hand_state = HandState(
                 hand_id,
                 (sx / w - 0.5) * world_width,
                 (0.5 - sy / h) * WORLD_HEIGHT,
-                vx_px / w * world_width,
-                -vy_px / h * WORLD_HEIGHT,
+                float(velocity[0]),
+                float(velocity[1]),
                 speed,
-            ))
+                float(acceleration[0]),
+                float(acceleration[1]),
+                rotation,
+                True,
+                interaction.pinch_ratio,
+                interaction.charge,
+                interaction.pinching,
+                interaction.fist,
+                interaction.open_palm,
+                interaction.gesture,
+                interaction.confidence,
+                interaction.cast_event,
+                interaction.cast_strength,
+                float(cast_direction[0]),
+                float(cast_direction[1]),
+            )
+            detected.append(hand_state)
+            self.last_hand_states[hand_id] = hand_state
 
             # Draw the hand skeleton on the camera frame.
             self.mp_draw.draw_landmarks(
@@ -482,17 +546,29 @@ class Avatar3D(ShowBase):
                 self.mp_styles.get_default_hand_landmarks_style(),
                 self.mp_styles.get_default_hand_connections_style(),
             )
-
-        for old_id in list(self.previous):
-            if old_id not in active:
-                del self.previous[old_id]
+            if self.debug_mode:
+                thumb = landmarks.landmark[4]
+                index_tip = landmarks.landmark[8]
+                cv2.circle(frame, (int(px * w), int(py * h)),
+                           7, (255, 230, 80), -1)
+                cv2.line(frame,
+                         (int(thumb.x * w), int(thumb.y * h)),
+                         (int(index_tip.x * w), int(index_tip.y * h)),
+                         (255, 220, 80), 2)
+                cv2.putText(
+                    frame,
+                    f"{interaction.gesture} {interaction.pinch_ratio:.2f} "
+                    f"v={speed:.0f} a={np.linalg.norm(acceleration):.1f} "
+                    f"c={confidence:.2f}",
+                    (int(px * w) + 10, int(py * h) - 10),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 245, 210), 2)
 
         return frame, detected
 
     def _update_webcam_texture(self, frame):
-        # Panda3D RAM images are BGRA, with the bottom row first.
-        bgra = cv2.cvtColor(cv2.flip(frame, 0), cv2.COLOR_BGR2BGRA)
-        self.webcam_texture.setRamImage(bgra.tobytes())
+        # Texture.F_rgba requires RGBA bytes; OpenCV frames arrive as BGR.
+        rgba = cv2.cvtColor(cv2.flip(frame, 0), cv2.COLOR_BGR2RGBA)
+        self.webcam_texture.setRamImage(rgba.tobytes())
 
     def update_frame(self, task):
         frame, hands = self._read_and_track()
@@ -501,8 +577,38 @@ class Avatar3D(ShowBase):
             return Task.cont
 
         self._update_webcam_texture(frame)
-        now = time.perf_counter() - self.started
+        frame_time = time.perf_counter()
+        dt = min(max(frame_time - self.last_frame_time, 1e-4), 0.1)
+        self.last_frame_time = frame_time
+        now = frame_time - self.started
+        fps = self.performance.update(dt)
+        if self.performance.quality_changed:
+            for effect in self.effects.values():
+                effect.set_quality(self.performance.particle_factor)
+            self.ui.set_quality(self.performance.quality)
         active_ids = set()
+
+        if hands and self.manual_cast_requested:
+            for hand in hands:
+                hand.cast_event = True
+                hand.cast_strength = max(hand.charge, 0.65)
+            self.manual_cast_requested = False
+
+        pair_scale = 1.0
+        pair_center = None
+        air_vortex_scale = 1.0
+        if len(hands) == 2:
+            delta = np.array((hands[0].x - hands[1].x,
+                              hands[0].z - hands[1].z), dtype=np.float32)
+            distance = float(np.linalg.norm(delta))
+            separation = min(max(distance / 2.0, 0.0), 1.0)
+            pair_scale = 1.0 + 0.65 * separation * separation * (3.0 - 2.0 * separation)
+            air_vortex_scale = 0.85 + separation * 0.95
+            pair_center = ((hands[0].x + hands[1].x) * 0.5,
+                           (hands[0].z + hands[1].z) * 0.5)
+        pinching_hands = [hand.hand_id for hand in hands if hand.pinching]
+        pair_orb_owner = min(
+            pinching_hands or [hand.hand_id for hand in hands], default=None)
 
         for hand in hands:
             active_ids.add(hand.hand_id)
@@ -510,18 +616,55 @@ class Avatar3D(ShowBase):
                 self.effects[hand.hand_id] = HandEffect(
                     self.vfx_root, hand.hand_id, self.element
                 )
-            self.effects[hand.hand_id].update(now, hand, self.element)
+                self.effects[hand.hand_id].set_quality(
+                    self.performance.particle_factor)
+            self.effects[hand.hand_id].set_tracking_present(True)
+            self.effects[hand.hand_id].update(
+                now, hand, self.element, dt, pair_scale, pair_center,
+                hand.hand_id == pair_orb_owner, 1.0, air_vortex_scale)
 
         for old_id in list(self.effects):
             if old_id not in active_ids:
-                self.effects[old_id].root.removeNode()
-                del self.effects[old_id]
+                last_seen = self.last_seen.get(old_id, frame_time)
+                missing = frame_time - last_seen
+                previous_hand = self.last_hand_states.get(old_id)
+                if missing <= TRACKING_GRACE_SECONDS and previous_hand is not None:
+                    decay = math.exp(-dt * 8.0)
+                    ghost = HandState(
+                        old_id,
+                        previous_hand.x + previous_hand.vx * dt,
+                        previous_hand.z + previous_hand.vz * dt,
+                        previous_hand.vx * decay,
+                        previous_hand.vz * decay,
+                        previous_hand.speed * decay,
+                        previous_hand.ax * decay,
+                        previous_hand.az * decay,
+                        previous_hand.rotation,
+                        False,
+                    )
+                    self.last_hand_states[old_id] = ghost
+                    self.effects[old_id].set_tracking_present(False)
+                    presence = max(0.0, 1.0 - missing / TRACKING_GRACE_SECONDS)
+                    self.effects[old_id].update(
+                        now, ghost, self.element, dt, 1.0, None, True, presence)
+                    active_ids.add(old_id)
+                else:
+                    self.effects[old_id].destroy()
+                    del self.effects[old_id]
+                    self.last_seen.pop(old_id, None)
+                    self.last_hand_states.pop(old_id, None)
+                    self.interactions.forget(old_id)
+
+        particle_count = PerformanceManager.count_particle_capacity(self.effects)
+        self.ui.update(now, self.element, hands, fps, particle_count)
 
         self.frame_count += 1
         if self.frame_count % 120 == 0:
             print(
                 f"[RUNNING] element={self.element.upper()} "
-                f"hands={len(hands)}"
+                f"hands={len(hands)} fps={fps:.1f} "
+                f"particle_pool={particle_count} "
+                f"quality={self.performance.quality}"
             )
         return Task.cont
 
@@ -531,6 +674,12 @@ class Avatar3D(ShowBase):
     def destroy(self):
         # Closing the window can call destroy() twice, so release only once.
         try:
+            if getattr(self, "ui", None):
+                self.ui.destroy()
+            for effect in getattr(self, "effects", {}).values():
+                effect.destroy()
+            if hasattr(self, "effects"):
+                self.effects.clear()
             if getattr(self, "webcam", None):
                 self.webcam.release()
                 self.webcam = None
