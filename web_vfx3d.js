@@ -17,23 +17,6 @@ const asColor = value => new THREE.Color(value);
 const tmpObject = new THREE.Object3D();
 const tmpColor = new THREE.Color();
 
-function makeGlowTexture() {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 128;
-  const g = canvas.getContext("2d");
-  const gradient = g.createRadialGradient(64, 64, 1, 64, 64, 64);
-  gradient.addColorStop(0, "rgba(255,255,255,1)");
-  gradient.addColorStop(0.18, "rgba(255,255,255,.92)");
-  gradient.addColorStop(0.46, "rgba(255,255,255,.28)");
-  gradient.addColorStop(1, "rgba(255,255,255,0)");
-  g.fillStyle = gradient;
-  g.fillRect(0, 0, 128, 128);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
-const glowTexture = makeGlowTexture();
 
 class ParticleField {
   constructor(parent, capacity = 210) {
@@ -54,11 +37,10 @@ class ParticleField {
     this.geometry = new THREE.IcosahedronGeometry(1, 1);
     this.material = new THREE.MeshStandardMaterial({
       color: "#ffffff",
-      emissive: "#ffffff",
-      emissiveIntensity: 0.22,
-      roughness: 0.28,
-      metalness: 0.025,
-      vertexColors: true,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      roughness: 0.42,
+      metalness: 0.02,
       transparent: true,
       opacity: 0.92,
       depthWrite: false
@@ -120,7 +102,7 @@ class ParticleField {
         p.rotation.addScaledVector(p.spin, dt);
         tmpObject.position.copy(p.position);
         tmpObject.rotation.set(p.rotation.x, p.rotation.y, p.rotation.z);
-        tmpObject.scale.setScalar(p.size * (0.62 + (1 - fade) * 0.38));
+        tmpObject.scale.setScalar(p.size * (0.15 + fade * 0.85));
         tmpObject.updateMatrix();
         this.mesh.setMatrixAt(i, tmpObject.matrix);
         tmpColor.copy(p.color).multiplyScalar(0.4 + fade * 0.6);
