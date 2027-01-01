@@ -148,7 +148,7 @@ button{cursor:pointer}
 <script type="module">
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js";
 import { ElementalStage } from "./web_vfx3d.js";
-import { OneEuroVectorFilter, RelativePalmDepth, classifyBendingMove } from "./motion_core.mjs";
+import { OneEuroVectorFilter, RelativePalmDepth, classifyBendingMove, angleDelta as wrapAngleDelta } from "./motion_core.mjs";
 
 const $ = selector => document.querySelector(selector);
 const video = $("#webcam");
@@ -184,6 +184,8 @@ let nextHandId = 1;
 let tracks = new Map();
 let visibleHands = [];
 let videoFrameCount = 0;
+let lastTwoHandDistance = null;
+let smoothedTwoHandVelocity = 0;
 
 function chooseElement(name) {
   if (!ELEMENT_INFO[name]) return;
@@ -438,11 +440,10 @@ function updateHandTracks(result, timestamp, dt, poseResult) {
     const mirrored = landmarks.map(toMirroredPoint);
     const sideVector = new THREE.Vector2(mirrored[17].x - mirrored[5].x, mirrored[5].y - mirrored[17].y);
     const rawAngle = Math.atan2(sideVector.y, sideVector.x);
-    let angleDelta = wasStable ? rawAngle - track.angle : 0;
-    angleDelta = (angleDelta + Math.PI) % (Math.PI * 2) - Math.PI;
-    track.angularVelocity = lerp(track.angularVelocity, angleDelta / elapsed, 0.34);
+    const deltaAngle = wasStable ? wrapAngleDelta(track.angle, rawAngle) : 0;
+    track.angularVelocity = lerp(track.angularVelocity, deltaAngle / elapsed, 0.34);
     if (!wasStable) track.angle = rawAngle;
-    else track.angle += angleDelta * (1 - Math.exp(-elapsed * 10));
+    else track.angle += deltaAngle * (1 - Math.exp(-elapsed * 10));
     const pose = classifyPose(landmarks, track, elapsed);
     const body = computeBodyInfluence(poseResult, center, timestamp);
     track.castCooldown = Math.max(0, track.castCooldown - elapsed);
@@ -468,7 +469,9 @@ function updateHandTracks(result, timestamp, dt, poseResult) {
       openPalm: track.openPalm,
       circularStrength: track.circularStrength,
       speed: handSpeed,
-      verticalVelocity: track.velocity.y
+      verticalVelocity: track.velocity.y,
+      zVelocity: track.velocity.z,
+      twoHandVelocity: hands.length >= 1 ? smoothedTwoHandVelocity : 0
     });
     let castEvent = pose.released;
     let castStrength = pose.released ? track.charge : 0;
@@ -538,6 +541,21 @@ function updateHandTracks(result, timestamp, dt, poseResult) {
       tracks.delete(id);
     }
   }
+  if (hands.length >= 2) {
+    const distance = hands[0].position.distanceTo(hands[1].position);
+    const rawVel = lastTwoHandDistance !== null
+      ? clamp((distance - lastTwoHandDistance) / Math.max(dt, 0.008), -8, 8)
+      : 0;
+    smoothedTwoHandVelocity = lerp(smoothedTwoHandVelocity, rawVel, 1 - Math.exp(-dt * 8));
+    lastTwoHandDistance = distance;
+    hands.forEach(h => {
+      h.twoHandDistance = distance;
+      h.twoHandVelocity = smoothedTwoHandVelocity;
+    });
+  } else {
+    lastTwoHandDistance = null;
+    smoothedTwoHandVelocity *= Math.exp(-dt * 6);
+  }
   return hands;
 }
 
@@ -548,7 +566,7 @@ function updateHUD(hands) {
     const hand = hands[0];
     const gestureLabel = hand.moveName && hand.moveName !== "READY" ? hand.moveName : hand.gesture;
     $("#gestureName").textContent = gestureLabel;
-    $("#gestureHint").textContent = hand.moveName === "SLAM" ? "Drive a closed fist down to raise a ground burst." : hand.pinching ? "Hold to gather energy; open your fingers to release." : hand.circularStrength > 0.42 ? "Keep the circle moving to gather and steer the element." : hand.openPalm ? "Sweep with an open palm to send the element forward." : hand.fist ? "A closed fist compresses and steadies the element." : "Try a circular gather, a committed sweep or a controlled pinch.";
+    $("#gestureHint").textContent = hand.moveName === "SLAM" ? "Drive a closed fist down to raise a ground burst." : hand.moveName === "LIFT" ? "Rising motion lifts and accelerates the element." : hand.moveName === "EXPAND" ? "Drawing both hands apart widens the elemental field." : hand.moveName === "THRUST" ? "Push forward to project energy along your path." : hand.pinching ? "Hold to gather energy; open your fingers to release." : hand.circularStrength > 0.42 ? "Keep the circle moving to gather and steer the element." : hand.openPalm ? "Sweep with an open palm to send the element forward." : hand.fist ? "A closed fist compresses and steadies the element." : "Try a circular gather, a committed sweep or a controlled pinch.";
     $("#gestureShort").textContent = hand.castEvent ? "CAST" : gestureLabel;
     const chargePercent = Math.round(clamp(hand.charge || 0, 0, 1) * 100);
     $("#chargeValue").textContent = chargePercent + "%";

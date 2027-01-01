@@ -7,7 +7,12 @@ import {
   OneEuroVectorFilter,
   RelativePalmDepth,
   predictPosition,
-  classifyBendingMove
+  classifyBendingMove,
+  wrapAngle,
+  angleDelta,
+  dampScalar,
+  sampleCatmullRom,
+  computeParallelTransportFrames
 } from "../motion_core.mjs";
 
 const close = (actual, expected, tolerance = 1e-6) => {
@@ -146,4 +151,65 @@ test("bending move cues distinguish charge, gather, sweep and earth slam", () =>
     element: "fire", fist: true, verticalVelocity: -3.1
   }), "COMPRESS");
   assert.equal(classifyBendingMove({ openPalm: true }), "GUARD");
+  assert.equal(classifyBendingMove({ openPalm: true, verticalVelocity: 2.5 }), "LIFT");
+  assert.equal(classifyBendingMove({ speed: 2.0, zVelocity: 1.5 }), "THRUST");
+  assert.equal(classifyBendingMove({ twoHandVelocity: 2.2 }), "EXPAND");
+  assert.equal(classifyBendingMove({ twoHandVelocity: -2.2 }), "COMPRESS");
+});
+
+test("wrapAngle and angleDelta stay bounded in (-pi, pi] without negative modulo bugs", () => {
+  close(wrapAngle(Math.PI * 3), Math.PI, 1e-6);
+  close(wrapAngle(-Math.PI * 2.5), -Math.PI * 0.5, 1e-6);
+  close(angleDelta(Math.PI - 0.1, -Math.PI + 0.1), 0.2, 1e-6);
+  close(angleDelta(-Math.PI + 0.1, Math.PI - 0.1), -0.2, 1e-6);
+  close(angleDelta(0, -Math.PI * 1.5), Math.PI * 0.5, 1e-6);
+});
+
+test("dampScalar is frame-rate independent across 30 and 60 Hz", () => {
+  let a = 0;
+  for (let i = 0; i < 30; i++) a = dampScalar(a, 1, 5, 1 / 30);
+  let b = 0;
+  for (let i = 0; i < 60; i++) b = dampScalar(b, 1, 5, 1 / 60);
+  close(a, b, 1e-3);
+});
+
+test("sampleCatmullRom interpolates endpoints smoothly and stays finite", () => {
+  const control = [
+    { x: 0, y: 0, z: 0 },
+    { x: 1, y: 2, z: 0.5 },
+    { x: 2, y: -1, z: -0.5 },
+    { x: 3, y: 0, z: 0 }
+  ];
+  const samples = sampleCatmullRom(control, 24);
+  assert.equal(samples.length, 25);
+  close(samples[0].x, 0);
+  close(samples[0].y, 0);
+  close(samples[24].x, 3);
+  close(samples[24].y, 0);
+  for (const p of samples) {
+    assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z));
+  }
+});
+
+test("computeParallelTransportFrames produces orthonormal twist-free frames on a 3D helix", () => {
+  const pts = Array.from({ length: 40 }, (_, i) => {
+    const t = (i / 39) * Math.PI * 2;
+    return { x: Math.cos(t), y: Math.sin(t), z: t * 0.4 };
+  });
+  const { tangents, normals, binormals } = computeParallelTransportFrames(pts);
+  assert.equal(tangents.length, pts.length);
+  for (let i = 0; i < pts.length; i++) {
+    const t = tangents[i], n = normals[i], b = binormals[i];
+    close(Math.hypot(t.x, t.y, t.z), 1, 1e-5);
+    close(Math.hypot(n.x, n.y, n.z), 1, 1e-5);
+    close(Math.hypot(b.x, b.y, b.z), 1, 1e-5);
+    close(t.x * n.x + t.y * n.y + t.z * n.z, 0, 1e-5);
+    close(t.x * b.x + t.y * b.y + t.z * b.z, 0, 1e-5);
+    close(n.x * b.x + n.y * b.y + n.z * b.z, 0, 1e-5);
+    if (i > 0) {
+      const prevN = normals[i - 1];
+      const continuity = prevN.x * n.x + prevN.y * n.y + prevN.z * n.z;
+      assert.ok(continuity > 0.85, "parallel transport normal flipped at index " + i);
+    }
+  }
 });
