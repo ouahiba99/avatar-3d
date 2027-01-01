@@ -1,0 +1,28 @@
+name: Validate TouchDesigner Fire
+
+on:
+  push:
+    paths:
+      - "touchdesigner/project/**"
+      - ".github/workflows/test-touchdesigner-fire.yml"
+  pull_request:
+    paths:
+      - "touchdesigner/project/**"
+      - ".github/workflows/test-touchdesigner-fire.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate bootstrap and embedded Script TOP
+        run: python touchdesigner/project/validate_fire_engine.py
