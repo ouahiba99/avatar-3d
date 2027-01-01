@@ -57,10 +57,25 @@ class HandInteractionController:
 
         palm_scale = max(self._distance(landmarks, 0, 9),
                          self._distance(landmarks, 5, 17) * 0.72, 1e-4)
+        finger_pairs = ((8, 6), (12, 10), (16, 14), (20, 18))
+        extended = 0
+        other_extended = 0
+        for idx, (tip, pip) in enumerate(finger_pairs):
+            tip_reach = self._distance(landmarks, 0, tip)
+            pip_reach = self._distance(landmarks, 0, pip)
+            if tip_reach > pip_reach + palm_scale * 0.10:
+                extended += 1
+                if idx >= 1:
+                    other_extended += 1
+
+        # A closed fist curls the thumb against the index finger, which would
+        # otherwise mimic a pinch ratio < 0.30. Require at least one non-index
+        # finger to stay extended so closing the hand registers as FIST.
+        fist_raw = extended <= 1
         pinch_ratio = self._distance(landmarks, 4, 8) / palm_scale
         was_pinching = state.pinching
-        pinch_candidate = (pinch_ratio < (self.PINCH_EXIT if state.pinching
-                                           else self.PINCH_ENTER))
+        pinch_threshold = self.PINCH_EXIT if state.pinching else self.PINCH_ENTER
+        pinch_candidate = (pinch_ratio < pinch_threshold) and (not fist_raw) and other_extended >= 1
         if pinch_candidate != state.pinching:
             state.pinch_timer += dt
             if state.pinch_timer >= self.POSE_DEBOUNCE:
@@ -69,14 +84,7 @@ class HandInteractionController:
         else:
             state.pinch_timer = 0.0
 
-        finger_pairs = ((8, 6), (12, 10), (16, 14), (20, 18))
-        extended = 0
-        for tip, pip in finger_pairs:
-            tip_reach = self._distance(landmarks, 0, tip)
-            pip_reach = self._distance(landmarks, 0, pip)
-            if tip_reach > pip_reach + palm_scale * 0.10:
-                extended += 1
-        fist_candidate = extended <= 1 and not state.pinching
+        fist_candidate = fist_raw and not state.pinching
         open_candidate = extended >= 3 and not state.pinching
         if fist_candidate != state.fist or open_candidate != state.open_palm:
             state.pose_timer += dt
@@ -90,8 +98,12 @@ class HandInteractionController:
         if state.pinching:
             state.charge = min(1.0, state.charge + dt * 1.15)
         else:
-            state.charge *= math.exp(-dt * (1.15 if state.fist else 2.5))
-        released = was_pinching and not state.pinching and state.charge >= 0.08
+            # Drain charge quickly on a closed fist so effects contract cleanly.
+            state.charge *= math.exp(-dt * (4.5 if state.fist else 2.5))
+        released = (
+            was_pinching and not state.pinching
+            and not fist_raw and state.charge >= 0.08
+        )
         gesture = ("PINCH" if state.pinching else "FIST" if state.fist
                    else "OPEN PALM" if state.open_palm else "RELAXED")
         state.sample = InteractionSample(

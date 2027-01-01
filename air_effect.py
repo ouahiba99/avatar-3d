@@ -45,12 +45,12 @@ class AirEffect:
         self.dust.destroy()
 
     def update(self, now, dt, hand, origin, speed_factor, presence=1.0,
-               vortex_scale=1.0):
-        self.dust.set_position((0.0, 0.0))
-        self.dust.set_velocity((hand.vx * 0.12, hand.vz * 0.12), 0.25)
+               vortex_scale=1.0, pair_center=None):
         speed = math.hypot(hand.vx, hand.vz)
         move_heading = math.atan2(hand.vz, hand.vx) if speed > 0.7 else 0.0
-        palm_heading = getattr(hand, "rotation", 0.0)
+        palm_dx = float(getattr(hand, "palm_dx", 0.0))
+        palm_dz = float(getattr(hand, "palm_dz", 1.0))
+        palm_heading = math.atan2(palm_dz, palm_dx)
         turn_weight = min(0.82, 0.28 + speed / 14.0)
         heading = math.atan2(
             math.sin(move_heading) * turn_weight
@@ -62,17 +62,31 @@ class AirEffect:
                                   getattr(hand, "az", 0.0))
         turbulence = min(acceleration / 55.0, 1.0)
         if hand.fist:
-            pose_scale = 0.62
+            pose_scale = 0.52
         elif hand.open_palm:
-            pose_scale = 1.22
+            pose_scale = 1.18
         elif hand.pinching:
-            pose_scale = 1.0 - 0.30 * hand.charge
+            pose_scale = 0.84 - 0.30 * hand.charge
         else:
-            pose_scale = 1.0
+            pose_scale = 0.96
         vortex_scale *= pose_scale
+
+        # Reference anchor placement:
+        # - Two hands (Panel 3 Fingertip Vortex Spin): center between palms.
+        # - One hand moving upward (Panel 2 Upward Gust Sweep): lift ahead of palm.
+        if pair_center is not None and not hand.fist:
+            anchor = origin * 0.35 + np.asarray(pair_center, dtype=np.float32) * 0.65
+        else:
+            anchor = origin + np.array((palm_dx * 0.22, palm_dz * 0.22), dtype=np.float32)
+        if hand.vz > 1.2:
+            anchor = anchor + np.array((0.0, 0.32), dtype=np.float32)
+        anchor_local = anchor - origin
+        self.dust.set_position((float(anchor_local[0]), float(anchor_local[1])))
+        self.dust.set_velocity((hand.vx * 0.12, hand.vz * 0.12), 0.25)
+
         if hand.cast_event or (hand.tracked and acceleration > 70.0):
             self.shockwave_age = 0.0
-            self.shockwave_center = origin.copy()
+            self.shockwave_center = anchor.copy()
         u = np.linspace(0.0, 1.0, RIBBON_SAMPLES)
         paths = []
         palette = (
@@ -85,18 +99,20 @@ class AirEffect:
                      * (1 if i % 2 == 0 else -1)
                      + palm_heading * 0.32)
             theta = -2.2 + u * 4.2 + phase + i * 2.05
-            radius = ((0.34 + u * (0.40 + speed_factor * 0.25
-                                  + turbulence * 0.16)) * vortex_scale
-                      + (0.045 + turbulence * 0.07)
+            radius = ((0.30 + u * (0.38 + speed_factor * 0.24
+                                  + turbulence * 0.14)) * vortex_scale
+                      + (0.04 + turbulence * 0.06)
                       * np.sin(theta * 2.0 + now * 2.8))
             x = np.cos(theta) * radius
             z = np.sin(theta) * radius * 0.72
-            points = np.stack((origin[0] + x * cs - z * sn,
-                               origin[1] + x * sn + z * cs), axis=1)
+            # Slight upward curl when sweeping up (Panel 2)
+            lift_curve = (u ** 1.4) * max(0.0, min(hand.vz * 0.14, 0.65))
+            points = np.stack((anchor[0] + x * cs - z * sn,
+                               anchor[1] + x * sn + z * cs + lift_curve), axis=1)
             paths.append(points)
             ribbon.update(points, origin, now, 0.55 + speed_factor * 0.4,
-                          0.68 + speed_factor * 0.36, palette,
-                          alpha_scale=presence)
+                          (0.66 + speed_factor * 0.34) * (0.65 + 0.35 * pose_scale),
+                          palette, alpha_scale=presence)
 
         for i, item in enumerate(self.particles):
             node = item["node"]

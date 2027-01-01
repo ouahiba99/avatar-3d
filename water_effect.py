@@ -137,21 +137,33 @@ class WaterEffect:
         calm = min(1.0, max(0.0, (self.still_time - 0.08) / 0.42))
         pair_strength = min(1.0, max(0.0, (pair_scale - 1.0) / 0.65))
         orbit_mix = max(calm, pair_strength * 0.72)
+        # Compress tightly on fist or pinch; never enlarge when closing the hand.
         if hand.fist:
-            gesture_scale = 0.68
+            gesture_scale = 0.52
         elif hand.open_palm:
-            gesture_scale = 1.22
+            gesture_scale = 1.18
         elif hand.pinching:
-            gesture_scale = 1.0 + 0.35 * hand.charge
+            gesture_scale = 0.88 - 0.30 * hand.charge
         else:
-            gesture_scale = 1.0
-        center = np.asarray(
-            pair_center if pair_strength > 0.02 and pair_center is not None
-            else self.head, dtype=np.float32)
+            gesture_scale = 0.96
+
+        # Reference anchor placement:
+        # - Two hands (Panel 1 Spiral Pull): centered cleanly between both palms.
+        # - Calm open palm (Panel 3 Mist Lift): lift slightly above the cupped palm.
+        # - Sweeping whip (Panel 4 Whip Splash): anchor forward along palm/fingertips.
+        palm_dx = float(getattr(hand, "palm_dx", 0.0))
+        palm_dz = float(getattr(hand, "palm_dz", 1.0))
+        if pair_strength > 0.02 and pair_center is not None:
+            center = np.asarray(pair_center, dtype=np.float32)
+        elif calm > 0.35 and hand.open_palm:
+            center = self.head + np.array((palm_dx * 0.12, 0.42 + 0.25 * calm), dtype=np.float32)
+        else:
+            center = self.head + np.array((palm_dx * 0.18, palm_dz * 0.18), dtype=np.float32)
+
         u = np.linspace(0.0, 1.0, RIBBON_SAMPLES)
         theta = (self.orbit_phase + getattr(hand, "rotation", 0.0) * 0.35
-             - u * math.tau * 1.45)
-        orbit_radius = (0.08 + 0.92 * u) * pair_scale * gesture_scale
+                 - u * math.tau * 1.45)
+        orbit_radius = (0.08 + 0.88 * u) * pair_scale * gesture_scale
         orbit = center[None, :] + np.stack(
             (np.cos(theta) * orbit_radius,
              np.sin(theta) * orbit_radius * 0.72), axis=1)
@@ -162,17 +174,18 @@ class WaterEffect:
             blend = np.full_like(u, orbit_mix)
         path = trail * (1.0 - blend[:, None]) + orbit * blend[:, None]
         show_orb = (pair_strength > 0.02
-                    or (hand.pinching and hand.charge > 0.04))
+                    or (hand.pinching and hand.charge > 0.08))
         if show_orb and draw_pair_orb:
-            orb_center = center if pair_strength > 0.02 else self.head
+            orb_center = center if pair_strength > 0.02 else self.head + np.array((palm_dx * 0.15, palm_dz * 0.15), dtype=np.float32)
             self.orb.setPos(float(orb_center[0] - self.head[0]), -0.12,
                             float(orb_center[1] - self.head[1]))
-            charge_alpha = 0.30 + 0.34 * hand.charge
+            charge_alpha = 0.28 + 0.30 * hand.charge
             self.orb.setColorScale(0.08, 0.52, 0.58,
                                    charge_alpha * presence)
-            orb_scale = (0.20 + 0.45 * pair_strength
-                         + 0.52 * hand.charge)
-            self.orb.setScale(orb_scale * min(pair_scale, 1.55))
+            # Keep pinched water orb compact (never balloons on fist).
+            orb_scale = (0.16 + 0.32 * pair_strength
+                         + 0.14 * hand.charge) * (0.68 if hand.fist else 1.0)
+            self.orb.setScale(orb_scale * min(pair_scale, 1.35))
             self.orb.show()
         else:
             self.orb.hide()

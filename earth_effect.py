@@ -128,13 +128,14 @@ class EarthEffect:
         self.dust.destroy()
 
     def update(self, now, dt, hand, speed_factor, still_time, presence=1.0,
-               pair_scale=1.0):
+               pair_scale=1.0, pair_center=None, origin=None):
         speed = math.hypot(hand.vx, hand.vz)
         acceleration = math.hypot(getattr(hand, "ax", 0.0),
                                   getattr(hand, "az", 0.0))
         if speed < 2.0:
             self.flick_armed = True
-        should_launch = hand.cast_event or speed >= WATER_FLICK_SPEED
+        slamming = hand.vz < -2.6 and (hand.fist or hand.open_palm)
+        should_launch = hand.cast_event or speed >= WATER_FLICK_SPEED or slamming
         if (getattr(hand, "tracked", True)
                 and should_launch and self.flick_armed):
             direction = np.array((hand.vx, hand.vz), dtype=np.float32)
@@ -145,9 +146,19 @@ class EarthEffect:
             launch_speed = min(14.0, max(
                 6.0, speed * 0.48 + min(acceleration * 0.025, 3.5)
                 + hand.cast_strength * 3.0))
-            for rock in self.rocks:
-                rock["vel"] = direction * launch_speed
-                rock["vel"] *= 0.92 + 0.12 * math.sin(rock["phase"] * 7.0)
+            for i, rock in enumerate(self.rocks):
+                if slamming:
+                    # Grounded Fist Punch / Downward Palm Slam (Panels 1 & 3):
+                    # burst outward and slightly upward around impact point.
+                    spread_ang = math.pi * 0.15 + (i / max(len(self.rocks) - 1, 1)) * math.pi * 0.70
+                    rock["vel"] = np.array(
+                        (math.cos(spread_ang) * (3.6 + (i % 3) * 0.8),
+                         math.sin(spread_ang) * (4.2 + (i % 2) * 1.1)),
+                        dtype=np.float32,
+                    )
+                else:
+                    rock["vel"] = direction * launch_speed
+                    rock["vel"] *= 0.92 + 0.12 * math.sin(rock["phase"] * 7.0)
             self.launch_time = 0.62
             self.flick_armed = False
             self.dust.set_active(self.active and self.tracking_present)
@@ -156,36 +167,68 @@ class EarthEffect:
         if self.launch_time <= 0.0:
             self.dust.set_active(False)
         else:
-            self.dust.set_position((0.0, 0.0))
+            self.dust.set_position((0.0, -0.18 if slamming else 0.35))
             direction = np.array((hand.vx, hand.vz), dtype=np.float32)
-            self.dust.set_velocity((direction[0] * 0.25, 0.45), 0.45)
-        lift = 0.18 + min(still_time, 0.8) * 0.48
-        orbit_rate = 0.48 + speed_factor * 0.20
+            self.dust.set_velocity((direction[0] * 0.25, 0.55), 0.55)
+
+        # Reference anchor placement:
+        # - Rock-Levitation Palm Hold (Panel 2): float directly ABOVE the open palm.
+        # - Stone-Wall Push (Panel 4): center rocks horizontally between both palms.
+        # - Fist: pull tightly around the closed fist.
         if hand.fist:
-            formation_scale = 0.62
+            formation_scale = 0.50
+            rock_size_mult = 0.76
+            lift = 0.22
         elif hand.open_palm:
-            formation_scale = 1.25
+            formation_scale = 1.12
+            rock_size_mult = 1.04
+            lift = 0.86 + min(still_time, 0.9) * 0.32
         elif hand.pinching:
-            formation_scale = 0.82 - hand.charge * 0.22
+            formation_scale = 0.72 - hand.charge * 0.22
+            rock_size_mult = 0.84 - hand.charge * 0.16
+            lift = 0.56
         else:
-            formation_scale = 1.0
+            formation_scale = 0.94
+            rock_size_mult = 0.95
+            lift = 0.62
         formation_scale *= pair_scale
+
+        wall_offset = np.zeros(2, dtype=np.float32)
+        if pair_center is not None and origin is not None and hand.open_palm:
+            wall_offset = (np.asarray(pair_center, dtype=np.float32) - origin) * 0.65
+
+        orbit_rate = 0.45 + speed_factor * 0.20
         for i, rock in enumerate(self.rocks):
             phase = (rock["phase"] + now * orbit_rate
                      + getattr(hand, "rotation", 0.0) * 0.22)
-            target = np.array((math.cos(phase) * rock["radius"]
-                               * formation_scale,
-                               lift + math.sin(phase) * rock["radius"]
-                               * 0.58 * formation_scale),
-                              dtype=np.float32)
+            if i == 0 and hand.open_palm and not slamming:
+                # Hero boulder levitating cleanly above palm center (Panel 2)
+                target = wall_offset + np.array(
+                    (math.sin(now * 1.1) * 0.08, lift + math.sin(now * 1.6) * 0.07),
+                    dtype=np.float32,
+                )
+            elif pair_center is not None and hand.open_palm:
+                # Horizontal stone wall spread between both palms (Panel 4)
+                slot = (i / max(len(self.rocks) - 1, 1)) - 0.5
+                target = wall_offset + np.array(
+                    (slot * 2.2 * formation_scale,
+                     lift * 0.55 + math.sin(phase * 0.8) * 0.32),
+                    dtype=np.float32,
+                )
+            else:
+                target = np.array((math.cos(phase) * rock["radius"] * 0.72
+                                   * formation_scale,
+                                   lift + math.sin(phase) * rock["radius"]
+                                   * 0.44 * formation_scale),
+                                  dtype=np.float32)
             if not rock["initialized"]:
                 rock["pos"] = target.copy()
                 rock["vel"].fill(0.0)
                 rock["initialized"] = True
             elif self.launch_time > 0.0:
                 rock["pos"] += rock["vel"] * dt
-                rock["vel"][1] -= 2.6 * dt
-                rock["vel"] *= math.exp(-0.28 * dt)
+                rock["vel"][1] -= 2.8 * dt
+                rock["vel"] *= math.exp(-0.30 * dt)
             else:
                 acceleration = ((target - rock["pos"]) * 34.0
                                 - rock["vel"] * 10.5)
@@ -193,13 +236,15 @@ class EarthEffect:
                 rock["pos"] += rock["vel"] * dt
             node = rock["node"]
             node.setPos(float(rock["pos"][0]),
-                        math.sin(phase * 1.6 + i) * 0.34,
+                        math.sin(phase * 1.6 + i) * 0.30,
                         float(rock["pos"][1]))
             rock["rot_vel"] *= math.exp(-0.22 * dt)
             rock["rot"] += rock["rot_vel"] * dt
             node.setH(float(rock["rot"][0]))
             node.setP(float(rock["rot"][1]))
             node.setR(float(rock["rot"][2]))
-            node.setScale(rock["size"] * (1.0 + speed_factor * 0.2)
+            hero_boost = 1.28 if (i == 0 and hand.open_palm) else 1.0
+            node.setScale(rock["size"] * rock_size_mult * hero_boost
+                          * (1.0 + speed_factor * 0.14)
                           * (0.75 + 0.25 * presence))
             node.setColorScale(1.0, 1.0, 1.0, presence)

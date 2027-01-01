@@ -89,6 +89,11 @@ class HandState:
     cast_strength: float = 0.0
     cast_dx: float = 0.0
     cast_dz: float = 1.0
+    tip_x: float = 0.0
+    tip_z: float = 0.0
+    palm_dx: float = 0.0
+    palm_dz: float = 1.0
+    flick_pose: bool = False
 
 
 # ---------------------------------------------------------------------
@@ -195,14 +200,16 @@ class HandEffect:
                            else 0.0)
         if element == "air":
             self.renderers["air"].update(
-                now, dt, hand, origin, speed_factor, effect_presence, air_scale)
+                now, dt, hand, origin, speed_factor, effect_presence,
+                air_scale, pair_center)
         elif element == "fire":
             self.renderers["fire"].update(
-                now, dt, hand, origin, speed_factor, effect_presence, pair_scale)
+                now, dt, hand, origin, speed_factor, effect_presence,
+                pair_scale)
         else:
             self.renderers["earth"].update(
                 now, dt, hand, speed_factor, self.still_time, effect_presence,
-                pair_scale)
+                pair_scale, pair_center, origin)
 
     def destroy(self):
         for renderer in self.renderers.values():
@@ -488,6 +495,7 @@ class Avatar3D(ShowBase):
             self.previous_velocities[hand_id] = velocity.copy()
             self.filtered_accelerations[hand_id] = acceleration.copy()
 
+            lm0, lm9 = landmarks.landmark[0], landmarks.landmark[9]
             lm5, lm17 = landmarks.landmark[5], landmarks.landmark[17]
             raw_rotation = math.atan2(-(lm17.y - lm5.y), lm17.x - lm5.x)
             if hand_id in self.hand_angles:
@@ -497,6 +505,32 @@ class Avatar3D(ShowBase):
             else:
                 rotation = raw_rotation
             self.hand_angles[hand_id] = rotation
+
+            # Handedness-independent palm forward vector (wrist -> middle MCP)
+            palm_vec = np.array(
+                ((lm9.x - lm0.x) * world_width, -(lm9.y - lm0.y) * WORLD_HEIGHT),
+                dtype=np.float32,
+            )
+            palm_len = float(np.linalg.norm(palm_vec))
+            if palm_len > 1e-4:
+                palm_vec /= palm_len
+            else:
+                palm_vec = np.array((0.0, 1.0), dtype=np.float32)
+
+            # Fingertip anchor (average of index and middle tips) for sparks/whips
+            tip_px_x = (landmarks.landmark[8].x + landmarks.landmark[12].x) * 0.5
+            tip_px_y = (landmarks.landmark[8].y + landmarks.landmark[12].y) * 0.5
+            tip_world_x = (tip_px_x - 0.5) * world_width
+            tip_world_z = (0.5 - tip_px_y) * WORLD_HEIGHT
+
+            # Detect Fire Panel 3 Finger-Flick pose (index+middle extended, ring+pinky curled)
+            wrist_pt = landmarks.landmark[0]
+            def _ext(t_i, p_i):
+                return (math.hypot(landmarks.landmark[t_i].x - wrist_pt.x,
+                                   landmarks.landmark[t_i].y - wrist_pt.y)
+                        > math.hypot(landmarks.landmark[p_i].x - wrist_pt.x,
+                                     landmarks.landmark[p_i].y - wrist_pt.y) * 1.09)
+            flick_pose = _ext(8, 6) and _ext(12, 10) and not _ext(16, 14) and not _ext(20, 18)
 
             confidence = 1.0
             if index < len(handedness_sets):
@@ -510,9 +544,7 @@ class Avatar3D(ShowBase):
             if cast_len > 0.8:
                 cast_direction /= cast_len
             else:
-                cast_direction = np.array((math.sin(rotation),
-                                           math.cos(rotation)),
-                                          dtype=np.float32)
+                cast_direction = palm_vec.copy()
 
             hand_state = HandState(
                 hand_id,
@@ -536,6 +568,11 @@ class Avatar3D(ShowBase):
                 interaction.cast_strength,
                 float(cast_direction[0]),
                 float(cast_direction[1]),
+                float(tip_world_x),
+                float(tip_world_z),
+                float(palm_vec[0]),
+                float(palm_vec[1]),
+                bool(flick_pose),
             )
             detected.append(hand_state)
             self.last_hand_states[hand_id] = hand_state

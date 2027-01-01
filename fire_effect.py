@@ -75,10 +75,12 @@ class FireEffect:
         pulse = 0.82 + 0.18 * math.sin(now * 6.2 + self.seed_phase)
         velocity_direction = np.array((hand.vx, hand.vz), dtype=np.float32)
         velocity_direction /= max(float(np.linalg.norm(velocity_direction)), 1e-5)
-        rotation = getattr(hand, "rotation", 0.0)
-        palm_direction = np.array((math.sin(rotation), math.cos(rotation)),
-                                  dtype=np.float32)
-        velocity_weight = min(0.9, max(0.0, speed / 8.0))
+        # Handedness-independent palm forward vector (fixes left-hand downward fire).
+        palm_dx = float(getattr(hand, "palm_dx", math.sin(getattr(hand, "rotation", 0.0))))
+        palm_dz = float(getattr(hand, "palm_dz", math.cos(getattr(hand, "rotation", 0.0))))
+        palm_direction = np.array((palm_dx, palm_dz), dtype=np.float32)
+        palm_direction /= max(float(np.linalg.norm(palm_direction)), 1e-5)
+        velocity_weight = min(0.88, max(0.0, speed / 8.0))
         if hand.cast_event and speed < 0.8:
             direction = np.array((hand.cast_dx, hand.cast_dz),
                                  dtype=np.float32)
@@ -87,14 +89,42 @@ class FireEffect:
                          + palm_direction * (1.0 - velocity_weight))
         direction /= max(float(np.linalg.norm(direction)), 1e-5)
         side = np.array((-direction[1], direction[0]), dtype=np.float32)
-        self.embers.set_position((0.0, 0.0))
-        self.smoke.set_position((0.0, 0.0))
+
+        # Compress fire when closing the hand; never enlarge on fist/pinch.
+        flick_pose = bool(getattr(hand, "flick_pose", False))
+        if hand.fist:
+            pose_scale = 0.46
+        elif hand.pinching:
+            pose_scale = 0.62 - 0.22 * hand.charge
+        elif flick_pose:
+            pose_scale = 0.56
+        elif hand.open_palm:
+            pose_scale = 1.12
+        else:
+            pose_scale = 0.92
+
+        # Reference anchor placement:
+        # - Finger-Flick Spark (Panel 3) & Pinch: emit right at the fingertips.
+        # - Palm Thrust (Panel 1) & Whip Arc (Panel 2): emit from the front palm edge.
+        tip_x = float(getattr(hand, "tip_x", origin[0]))
+        tip_z = float(getattr(hand, "tip_z", origin[1]))
+        if flick_pose or hand.pinching:
+            anchor = np.array((tip_x, tip_z), dtype=np.float32)
+        elif hand.fist:
+            anchor = origin + direction * 0.10
+        else:
+            anchor = origin + direction * 0.24
+        anchor_local = anchor - origin
+
+        self.embers.set_position((float(anchor_local[0]), float(anchor_local[1])))
+        self.smoke.set_position((float(anchor_local[0]), float(anchor_local[1])))
         self.embers.set_velocity((direction[0] * 1.8, direction[1] * 1.8), 1.2)
         self.smoke.set_velocity((side[0] * 0.15, 0.65), 0.65)
         u = np.linspace(0.0, 1.0, RIBBON_SAMPLES)
-        length = 1.18 + speed_factor * 1.05 + pulse * 0.28
-        length += self.burst * 1.4 + min(speed * 0.055, 1.1)
-        length *= 0.78 + 0.22 * pair_scale
+        length = 1.15 + speed_factor * 1.05 + pulse * 0.24
+        length += self.burst * 1.25 + min(speed * 0.05, 0.95)
+        length *= (0.78 + 0.22 * pair_scale) * pose_scale
+        width_scale = (0.72 + speed_factor * 0.40 + self.burst * 0.26) * pulse * (0.45 + 0.55 * pose_scale)
         palettes = (
             ((0.56, 0.075, 0.045, 0.82), (0.85, 0.14, 0.08, 0.42),
              (0.74, 0.21, 0.08, 0.68)),
@@ -106,20 +136,18 @@ class FireEffect:
         for i, ribbon in enumerate(self.ribbons):
             phase = self.seed_phase + i * 2.1
             sway = np.sin(u * (8.0 + i) - now * (9.0 + i * 1.7) + phase)
-            lane = (i - 1) * 0.11
+            lane = (i - 1) * 0.11 * pose_scale
             split_at = 0.48 + 0.13 * math.sin(now * 2.8 + phase)
             split = np.clip((u - split_at) / 0.24, 0.0, 1.0) ** 1.2
-            branch = (1.0 if i % 2 else -1.0) * split * (0.12 + 0.12 * self.burst)
+            branch = (1.0 if i % 2 else -1.0) * split * (0.12 + 0.12 * self.burst) * pose_scale
             spread = side[None, :] * (
                 lane * (0.2 + u[:, None]) + branch[:, None]
-                + sway[:, None] * (0.025 + (0.12 + self.burst * 0.07)
-                                   * u[:, None]))
-            points = (origin[None, :]
+                + sway[:, None] * (0.02 + (0.11 + self.burst * 0.06) * pose_scale * u[:, None]))
+            points = (anchor[None, :]
                       + direction[None, :] * (u * length)[:, None]
                       + spread)
             ribbon.update(points, origin, now, 0.65 + speed_factor * 0.35,
-                          (0.72 + speed_factor * 0.42 + self.burst * 0.3)
-                          * pulse, palettes[i], alpha_scale=presence)
+                          width_scale, palettes[i], alpha_scale=presence)
 
         # Rising embers lead the flame; the trailing pool becomes short-lived smoke.
         for i, item in enumerate(self.particles):
@@ -128,40 +156,40 @@ class FireEffect:
             if i < 30:
                 t = (now * (0.75 + (i % 5) * 0.035)
                      + phase / math.tau) % 1.0
-                lane = ((i % 7) - 3) * 0.045
-                sway = math.sin(now * 7.0 + phase + t * 8.0) * (0.04 + 0.16 * t)
-                p = origin + direction * (t * length)
+                lane = ((i % 7) - 3) * 0.045 * pose_scale
+                sway = math.sin(now * 7.0 + phase + t * 8.0) * (0.03 + 0.14 * t) * pose_scale
+                p = anchor + direction * (t * length)
                 p += side * (lane + sway)
                 node.setPos(float(p[0] - origin[0]), -0.05,
                             float(p[1] - origin[1]))
                 node.setColorScale(1.0, 0.18 + 0.54 * (1 - t),
                                    0.018 + 0.07 * t,
                                    presence * 0.92 * (1 - 0.25 * t))
-                node.setScale(item["size"] * (0.72 + (1 - t) * 0.5))
+                node.setScale(item["size"] * (0.55 + 0.45 * pose_scale) * (0.72 + (1 - t) * 0.5))
             else:
                 t = (now * 0.62 + phase / math.tau) % 1.0
-                drift = math.sin(now * 1.7 + phase) * (0.08 + t * 0.20)
-                p = origin + direction * (0.18 + t * 1.45) + side * drift
-                alpha = presence * 0.26 * (1.0 - t)
+                drift = math.sin(now * 1.7 + phase) * (0.06 + t * 0.16) * pose_scale
+                p = anchor + direction * (0.14 + t * 1.15 * pose_scale) + side * drift
+                alpha = presence * 0.24 * (1.0 - t)
                 node.setPos(float(p[0] - origin[0]), -0.02,
                             float(p[1] - origin[1]))
                 node.setColorScale(0.17, 0.19, 0.22, alpha)
-                node.setScale(item["size"] * (1.1 + t * 2.2))
+                node.setScale(item["size"] * (0.9 + t * 1.6) * (0.55 + 0.45 * pose_scale))
             node.show()
 
-        if hand.pinching or hand.charge > 0.04 or self.cast_flash > 0.04:
-            core_scale = 0.14 + 0.45 * hand.charge + 0.20 * self.cast_flash
-            self.charge_core.setPos(0.0, -0.16, 0.0)
+        if hand.pinching or hand.cast_flash_active if hasattr(hand, "cast_flash_active") else (hand.pinching or flick_pose or self.cast_flash > 0.04):
+            # Keep charge/spark core compact right at the fingertip anchor (never balloons on fist).
+            core_scale = (0.10 + 0.14 * hand.charge + 0.14 * self.cast_flash) * (0.65 if flick_pose else 1.0)
+            self.charge_core.setPos(float(anchor_local[0]), -0.16, float(anchor_local[1]))
             self.charge_core.setScale(core_scale)
             self.charge_core.setColorScale(
                 1.0, 0.80 + 0.18 * hand.charge, 0.52 + 0.42 * hand.charge,
-                presence * min(1.0, 0.22 + hand.charge * 0.62
-                               + self.cast_flash * 0.5))
+                presence * min(1.0, 0.28 + hand.charge * 0.55 + self.cast_flash * 0.45))
             self.charge_core.show()
-            phase = now * (2.0 + 4.0 * hand.charge) + self.seed_phase
-            theta = np.linspace(0.0, math.tau * 1.25, RIBBON_SAMPLES) + phase
-            radius = 0.22 + 0.25 * hand.charge
-            orbit = origin[None, :] + np.stack(
+            phase = now * (2.6 + 3.6 * hand.charge) + self.seed_phase
+            theta = np.linspace(0.0, math.tau * 1.15, RIBBON_SAMPLES) + phase
+            radius = 0.22 - 0.07 * hand.charge
+            orbit = anchor[None, :] + np.stack(
                 (np.cos(theta) * radius, np.sin(theta) * radius * 0.72),
                 axis=1)
             charge_palette = (
@@ -170,9 +198,9 @@ class FireEffect:
                 (1.0, 0.89, 0.56, 0.92),
             )
             self.charge_orbit.update(
-                orbit, origin, now, 0.8, 0.8 + hand.charge * 0.6,
+                orbit, origin, now, 0.7, 0.58,
                 charge_palette,
-                alpha_scale=presence * (0.45 + 0.55 * hand.charge))
+                alpha_scale=presence * (0.42 + 0.48 * hand.charge))
         else:
             self.charge_core.hide()
             self.charge_orbit.path.hide()
