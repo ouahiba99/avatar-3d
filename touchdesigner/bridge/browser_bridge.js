@@ -21,6 +21,12 @@ export class TouchDesignerBridge {
     }
   }
 
+  clear() {
+    if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+      try { this.socket.send(JSON.stringify({ type: "fire", active: false, intensity: 0, hand: null })); } catch (_) {}
+    }
+  }
+
   disconnect() {
     this.enabled = false;
     if (this.socket) {
