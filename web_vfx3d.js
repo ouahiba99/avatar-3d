@@ -623,9 +623,9 @@ class HandEffect {
   }
 
   _updateMotionTrail(hand, element, speedN, charge, time) {
-    const samples = (hand.motionTrail || []).slice(-22);
+    const samples = (hand.motionTrail || []).slice(-40);
     const active = samples.length >= 3 &&
-      (speedN > 0.035 || charge > 0.08 || this.castAge < 0.42);
+      (speedN > 0.018 || charge > 0.035 || this.castAge < 0.68);
     if (!active) {
       this.motionTrailCore.visible = false;
       this.motionTrailGlow.visible = false;
@@ -669,16 +669,16 @@ class HandEffect {
       }
     }
 
-    const baseWidth = 0.022 + speedN * 0.055 + charge * 0.035 + this.castPower * 0.025;
-    const elementWidth = element === "water" ? 1.5 : element === "earth" ? 0.78 : element === "fire" ? 1.12 : 1;
+    const baseWidth = 0.048 + speedN * 0.085 + charge * 0.06 + this.castPower * 0.045;
+    const elementWidth = element === "water" ? 1.7 : element === "air" ? 1.35 : element === "earth" ? 0.9 : 1.2;
     const width = baseWidth * elementWidth;
-    const glowWidth = element === "air" ? 2.7 : element === "water" ? 2.15 : 2.35;
+    const glowWidth = element === "air" ? 3.1 : element === "water" ? 2.8 : 2.5;
     updateRibbon(this.motionTrailGlow, points, width * glowWidth, time * (element === "fire" ? 4.2 : 1.4), 0.54);
     updateRibbon(this.motionTrailCore, points, width, time * (element === "water" ? 2.5 : 1.8), 0.62);
-    const alpha = clamp(0.12 + speedN * 0.56 + charge * 0.24 +
-      (this.castAge < 0.34 ? 0.2 : 0), 0, 0.9);
-    this.motionTrailCore.material.opacity = alpha * (element === "earth" ? 0.82 : 1);
-    this.motionTrailGlow.material.opacity = alpha * (element === "fire" ? 0.46 : 0.34);
+    const alpha = clamp(0.26 + speedN * 0.52 + charge * 0.26 +
+      (this.castAge < 0.52 ? 0.2 : 0), 0, 1);
+    this.motionTrailCore.material.opacity = alpha * (element === "earth" ? 0.9 : 1);
+    this.motionTrailGlow.material.opacity = alpha * (element === "fire" ? 0.62 : 0.56);
     this.motionTrailCore.visible = true;
     this.motionTrailGlow.visible = true;
   }
@@ -739,25 +739,58 @@ class HandEffect {
   }
 
   _updateWater(hand, dt, time, speedN, charge, armExtension = 0) {
-    const curl = hand.circularDirection || 1;
-    const phase = time * (1.45 + speedN * 1.1 + (hand.circularStrength || 0) * 0.75) * curl + this.spin * 0.18;
+    // Water follows the bender's actual palm direction. Circular forms pull a
+    // vortex inward; straight sweeps redirect a broad, rising wave.
+    const turn = hand.circularDirection || 1;
+    const circular = clamp(hand.circularStrength || 0, 0, 1);
+    const direction = (hand.direction || new THREE.Vector3(0, 1, 0)).clone().normalize();
+    const side = new THREE.Vector3(-direction.y, direction.x, 0).normalize();
+    const phase = time * (1.25 + speedN * 1.4 + circular * 1.1) * turn + this.spin * 0.16;
     const points = [], highlight = [];
+    const spiralMode = circular > 0.28;
+    const reach = 1.35 + speedN * 1.5 + charge * 0.85 + armExtension * 0.48 + this.castPower * 0.8;
     for (let i = 0; i <= 112; i++) {
       const u = i / 112;
-      const a = phase + u * TAU * (1.35 + charge * 0.5 + this.castPower * 0.28);
-      const radius = 0.17 + u * (0.98 + speedN * 0.35 + armExtension * 0.3 + this.castPower * 0.3);
-      const p = new THREE.Vector3(
-        Math.cos(a) * radius,
-        Math.sin(a) * radius * 0.78,
-        Math.sin(a * 1.7 - time * 2.2) * (0.18 + u * 0.3)
-      );
+      let p;
+      if (spiralMode) {
+        // Top-down spiral pull: a wide, expanding coil that follows the
+        // detected direction and the user's clockwise/counter-clockwise turn.
+        const a = phase + u * TAU * (1.55 + circular * 1.15);
+        const radius = 0.12 + u * (0.48 + circular * 0.95 + charge * 0.32);
+        p = new THREE.Vector3()
+          .addScaledVector(direction, Math.cos(a) * radius)
+          .addScaledVector(side, Math.sin(a) * radius * 0.9);
+        p.z = Math.sin(a * 1.25 - time * 1.7) * (0.06 + u * 0.2);
+      } else {
+        // Side-profile wave redirect: an S-shaped stream that travels away
+        // from the palm, arches upward, then curls back like a breaking wave.
+        const envelope = Math.sin(Math.PI * u);
+        const forward = u * reach;
+        const lateral = Math.sin(u * Math.PI * 1.15 + phase * 0.16) * (0.18 + speedN * 0.22);
+        const lift = envelope * (0.48 + speedN * 0.5 + charge * 0.3);
+        const curlBack = Math.pow(u, 2.2) * Math.sin(u * TAU * 0.78 + phase * 0.2) * (0.22 + charge * 0.22);
+        p = new THREE.Vector3()
+          .addScaledVector(direction, forward - curlBack)
+          .addScaledVector(side, lateral)
+          .add(new THREE.Vector3(0, lift, 0));
+        p.z = Math.sin(u * TAU * 1.2 - time * 1.8) * (0.045 + u * 0.12);
+      }
       points.push(p);
-      highlight.push(new THREE.Vector3(p.x * 0.96, p.y * 0.96 + 0.025, p.z + 0.075));
+      const shimmer = new THREE.Vector3(
+        p.x * 0.985 + direction.x * 0.012,
+        p.y * 0.985 + direction.y * 0.012,
+        p.z + 0.075 + Math.sin(u * TAU * 2 - time * 3) * 0.018
+      );
+      highlight.push(shimmer);
     }
-    updateRibbon(this.waterRibbon, points, 0.19 + speedN * 0.09 + armExtension * 0.04, phase, 0.48);
-    updateRibbon(this.waterHighlight, highlight, 0.034, phase + 0.8, 0.5);
-    this.waterOrb.visible = charge > 0.025 || hand.twoHanded;
-    const orbScale = 0.48 + charge * 0.68 + (hand.twoHanded ? 0.35 : 0);
+    const width = (spiralMode ? 0.19 : 0.24) + speedN * 0.12 + charge * 0.09 + this.castPower * 0.07;
+    updateRibbon(this.waterRibbon, points, width, phase, 0.42);
+    updateRibbon(this.waterHighlight, highlight, 0.045 + speedN * 0.018, phase + 0.8, 0.48);
+
+    // Open, raised palms create a mist lift; a held pinch gathers a compact orb.
+    const mistLift = hand.openPalm && hand.velocity?.y > 0.18;
+    this.waterOrb.visible = charge > 0.06 || hand.twoHanded;
+    const orbScale = 0.38 + charge * 0.72 + (hand.twoHanded ? 0.32 : 0);
     this.waterOrb.scale.setScalar(orbScale);
     this.waterOrb.rotation.set(time * 0.4, time * 0.7, time * 0.85);
     this.waterOrb.position.set(0, 0, 0.15);
@@ -773,7 +806,15 @@ class HandEffect {
       );
       droplet.scale.setScalar(0.72 + charge * 0.42 + speedN * 0.2);
     });
-    this.waterRibbon.material.opacity = 0.64 + speedN * 0.18 + charge * 0.1;
+    if (mistLift) {
+      this.particles.emit(2, new THREE.Vector3(0, 0.12, 0), new THREE.Vector3(0, 1, 0), {
+        speed: 0.42 + speedN * 0.35, spread: 0.22, depthSpread: 0.12,
+        life: 0.72, gravity: -0.28, lift: 0.85,
+        palette: [asColor("#d9ffff"), asColor("#79dff4"), asColor("#ffffff")]
+      });
+    }
+    this.waterRibbon.material.opacity = 0.76 + speedN * 0.16 + charge * 0.08;
+    this.waterHighlight.material.opacity = 0.82;
   }
 
   _updateFire(hand, dt, time, speedN, charge, bodyDrive = 0, armExtension = 0) {
