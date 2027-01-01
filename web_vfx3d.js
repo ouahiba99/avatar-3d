@@ -1,5 +1,5 @@
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js";
-import { coverCrop, imageToViewport, viewportToWorld } from "./motion_core.mjs";
+import { coverCrop, imageToViewport, viewportToWorld, predictPosition } from "./motion_core.mjs";
 
 const TAU = Math.PI * 2;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -452,7 +452,13 @@ class HandEffect {
     this.root.visible = true;
     this.lastSeen = time;
     const p = hand.position;
-    this.root.position.copy(p);
+    const predicted = predictPosition(
+      [p.x, p.y, p.z],
+      [hand.velocity?.x || 0, hand.velocity?.y || 0, hand.velocity?.z || 0],
+      0.022,
+      0.16
+    );
+    this.root.position.set(predicted[0], predicted[1], predicted[2]);
     this.root.rotation.z = hand.angle || 0;
     this.root.rotation.x = clamp(hand.normal?.x || 0, -1, 1) * 0.38;
     this.root.rotation.y = clamp(hand.normal?.y || 0, -1, 1) * 0.32;
