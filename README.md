@@ -108,4 +108,4 @@ The project does not use, bundle or claim ownership of Avatar: The Last Airbende
 
 ## Deployment
 
-GitHub Actions deploys the root browser app to GitHub Pages when index.html changes on main. Set the repository's **Settings → Pages → Build and deployment → Source** to **GitHub Actions** before the first deployment.
+GitHub Actions deploys the browser app when index.html, web_vfx3d.js or this README changes on main. The published Pages artifact contains only index.html and web_vfx3d.js; the desktop Python sources remain in the GitHub repository. Set the repository's **Settings → Pages → Build and deployment → Source** to **GitHub Actions** before the first deployment.
