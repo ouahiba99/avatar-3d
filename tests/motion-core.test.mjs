@@ -6,7 +6,8 @@ import {
   viewportToWorld,
   OneEuroVectorFilter,
   RelativePalmDepth,
-  predictPosition
+  predictPosition,
+  classifyBendingMove
 } from "../motion_core.mjs";
 
 const close = (actual, expected, tolerance = 1e-6) => {
@@ -131,4 +132,18 @@ test("render prediction bridges camera inference cadence with a bounded lead", (
   close(predicted[2], 0.011);
   const bounded = predictPosition([0, 0, 0], [50, 50, 0], 0.05, 0.1);
   close(Math.hypot(...bounded), 0.1, 1e-6);
+});
+
+
+test("bending move cues distinguish charge, gather, sweep and earth slam", () => {
+  assert.equal(classifyBendingMove({ pinching: true, fist: true }), "CHARGE");
+  assert.equal(classifyBendingMove({ circularStrength: 0.7, speed: 2 }), "GATHER");
+  assert.equal(classifyBendingMove({ openPalm: true, speed: 4.2 }), "SWEEP");
+  assert.equal(classifyBendingMove({
+    element: "earth", fist: true, verticalVelocity: -3.1
+  }), "SLAM");
+  assert.equal(classifyBendingMove({
+    element: "fire", fist: true, verticalVelocity: -3.1
+  }), "COMPRESS");
+  assert.equal(classifyBendingMove({ openPalm: true }), "GUARD");
 });
