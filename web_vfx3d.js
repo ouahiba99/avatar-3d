@@ -253,6 +253,10 @@ class HandEffect {
     this.castAge = 10;
     this.spin = 0;
     this.energy = 0;
+    this.followPosition = new THREE.Vector3();
+    this.followVelocity = new THREE.Vector3();
+    this.followInitialized = false;
+    this.bodyInfluence = 0;
 
     this.core = new THREE.Mesh(
       new THREE.SphereGeometry(0.13, 24, 18),
@@ -436,14 +440,29 @@ class HandEffect {
     this.root.visible = true;
     this.lastSeen = time;
     const p = hand.position;
-    this.root.position.copy(p);
+    if (!this.followInitialized) {
+      this.followPosition.copy(p);
+      this.followInitialized = true;
+    }
+    const followAcceleration = p.clone().sub(this.followPosition).multiplyScalar(74)
+      .addScaledVector(this.followVelocity, -16.5);
+    this.followVelocity.addScaledVector(followAcceleration, dt);
+    this.followPosition.addScaledVector(this.followVelocity, dt);
+    this.root.position.copy(this.followPosition);
     this.root.rotation.z = hand.angle || 0;
     this.root.rotation.x = clamp(hand.normal?.x || 0, -1, 1) * 0.38;
     this.root.rotation.y = clamp(hand.normal?.y || 0, -1, 1) * 0.32;
     const speed = hand.speed || 0;
     const speedN = clamp(speed / 5.5, 0, 1);
     const charge = hand.charge || 0;
-    this.energy = damp(this.energy, Math.max(speedN * 0.58, charge, hand.castEvent ? 1 : 0), 5.5, dt);
+    const armExtension = clamp(hand.armExtension || 0, 0, 1);
+    const torsoLean = clamp(hand.torsoLean || 0, -1, 1);
+    const stance = clamp(hand.stance || 0, 0, 1);
+    const bodyDrive = clamp(hand.bodyDrive || 0, 0, 1);
+    this.bodyInfluence = damp(this.bodyInfluence, bodyDrive, 4.2, dt);
+    this.energy = damp(this.energy, Math.max(speedN * 0.52, charge, bodyDrive * 0.26, hand.castEvent ? 1 : 0), 5.5, dt);
+    const bodyScale = 1 + armExtension * 0.12 + stance * 0.055;
+    this.root.scale.setScalar(damp(this.root.scale.x || 1, bodyScale, 5, dt));
     this.spin += (hand.angularVelocity || 0) * dt;
     this.castAge += dt;
     this.core.scale.setScalar(0.72 + charge * 0.74 + this.energy * 0.22 + Math.sin(time * 4.2 + this.id) * 0.035);
@@ -496,21 +515,22 @@ class HandEffect {
       });
     }
 
-    if (element === "air") this._updateAir(hand, dt, time, speedN);
-    if (element === "water") this._updateWater(hand, dt, time, speedN, charge);
-    if (element === "fire") this._updateFire(hand, dt, time, speedN, charge);
-    if (element === "earth") this._updateEarth(hand, dt, time, speedN);
+    if (element === "air") this._updateAir(hand, dt, time, speedN, bodyDrive, torsoLean);
+    if (element === "water") this._updateWater(hand, dt, time, speedN, charge, armExtension);
+    if (element === "fire") this._updateFire(hand, dt, time, speedN, charge, bodyDrive, armExtension);
+    if (element === "earth") this._updateEarth(hand, dt, time, speedN, stance, torsoLean);
     this.particles.update(dt, time);
   }
 
-  _updateAir(hand, dt, time, speedN) {
+  _updateAir(hand, dt, time, speedN, bodyDrive = 0, torsoLean = 0) {
     const g = this.groups.air;
     const turn = hand.angularVelocity || 0;
     const circular = hand.circularStrength || 0;
     this.airRings.forEach((ring, i) => {
       const sign = i % 2 ? -1 : 1;
       ring.rotation.x += dt * (0.65 + i * 0.27) * sign;
-      ring.rotation.y += dt * (0.48 + speedN * 1.45) * (i % 3 ? 1 : -1);
+      ring.rotation.y = damp(ring.rotation.y, torsoLean * 0.42, 2.6, dt);
+      ring.rotation.y += dt * (0.48 + speedN * 1.45 + bodyDrive * 0.35) * (i % 3 ? 1 : -1);
       ring.rotation.z += dt * (0.82 + Math.abs(turn) * 0.2) * sign;
       const pulse = 1 + Math.sin(time * 2.6 + i * 1.3) * 0.045 + speedN * 0.12 + circular * 0.16;
       ring.scale.set(1.18 * pulse, 0.78 * pulse, 1);
@@ -538,13 +558,13 @@ class HandEffect {
     }
   }
 
-  _updateWater(hand, dt, time, speedN, charge) {
+  _updateWater(hand, dt, time, speedN, charge, armExtension = 0) {
     const phase = time * (1.45 + speedN * 1.1 + (hand.circularStrength || 0) * 0.75) + this.spin * 0.18;
     const points = [], highlight = [];
     for (let i = 0; i <= 112; i++) {
       const u = i / 112;
       const a = phase + u * TAU * (1.35 + charge * 0.5);
-      const radius = 0.17 + u * (0.98 + speedN * 0.35);
+      const radius = 0.17 + u * (0.98 + speedN * 0.35 + armExtension * 0.3);
       const p = new THREE.Vector3(
         Math.cos(a) * radius,
         Math.sin(a) * radius * 0.78,
@@ -553,7 +573,7 @@ class HandEffect {
       points.push(p);
       highlight.push(new THREE.Vector3(p.x * 0.96, p.y * 0.96 + 0.025, p.z + 0.075));
     }
-    updateRibbon(this.waterRibbon, points, 0.19 + speedN * 0.09, phase, 0.48);
+    updateRibbon(this.waterRibbon, points, 0.19 + speedN * 0.09 + armExtension * 0.04, phase, 0.48);
     updateRibbon(this.waterHighlight, highlight, 0.034, phase + 0.8, 0.5);
     this.waterOrb.visible = charge > 0.025 || hand.twoHanded;
     const orbScale = 0.48 + charge * 0.68 + (hand.twoHanded ? 0.35 : 0);
@@ -565,10 +585,10 @@ class HandEffect {
     this.waterRibbon.material.opacity = 0.64 + speedN * 0.18 + charge * 0.1;
   }
 
-  _updateFire(hand, dt, time, speedN, charge) {
+  _updateFire(hand, dt, time, speedN, charge, bodyDrive = 0, armExtension = 0) {
     const direction = hand.direction || new THREE.Vector3(0, 1, 0);
     const side = new THREE.Vector3(-direction.y, direction.x, 0.18).normalize();
-    const length = 0.85 + speedN * 1.45 + charge * 0.72 + (hand.circularStrength || 0) * 0.32;
+    const length = 0.85 + speedN * 1.45 + charge * 0.72 + (hand.circularStrength || 0) * 0.32 + bodyDrive * 0.5 + armExtension * 0.22;
     this.fireRibbons.forEach((ribbon, layer) => {
       const points = [];
       const phase = time * (5.8 + layer * 1.2) + this.id * 1.7 + layer * 2.1;
@@ -591,8 +611,10 @@ class HandEffect {
     this.fireCoil.material.opacity = 0.48 + charge * 0.28;
   }
 
-  _updateEarth(hand, dt, time, speedN) {
+  _updateEarth(hand, dt, time, speedN, stance = 0, torsoLean = 0) {
     const fistScale = hand.fist ? 0.68 : hand.openPalm ? 1.2 : hand.pinching ? 0.82 : 1;
+    const grounded = 1 + stance * 0.26;
+    const leanOffset = torsoLean * 0.2;
     this.earthCore.rotation.set(time * 0.4, time * 0.8, time * 0.6);
     this.earthCore.scale.setScalar(0.8 + speedN * 0.24 + (hand.fist ? 0.18 : 0));
     this.rocks.forEach((rock, i) => {
@@ -609,14 +631,14 @@ class HandEffect {
       } else {
         const angle = rock.angle + time * (0.72 + speedN * 0.22 + (hand.circularStrength || 0) * 0.38) * (i % 2 ? -1 : 1) + this.spin * 0.08;
         const target = new THREE.Vector3(
-          Math.cos(angle) * rock.radius * fistScale,
-          Math.sin(angle) * rock.radius * 0.7 * fistScale + Math.sin(time * 2 + rock.phase) * 0.12,
+          Math.cos(angle) * rock.radius * fistScale * grounded + leanOffset,
+          (Math.sin(angle) * rock.radius * 0.7 * fistScale + Math.sin(time * 2 + rock.phase) * 0.12) * (1 - stance * 0.12),
           Math.sin(angle * 1.6 + rock.phase) * 0.5
         );
         rock.position.lerp(target, 1 - Math.exp(-dt * (5.2 + speedN * 1.5)));
       }
       mesh.position.copy(rock.position);
-      mesh.rotation.x += dt * (0.8 + i * 0.035) * (i % 2 ? -1 : 1);
+      mesh.rotation.x += dt * (0.8 + i * 0.035) * (i % 2 ? -1 : 1) * (1 + stance * 0.22);
       mesh.rotation.y += dt * (0.72 + speedN * 0.4);
       mesh.rotation.z += dt * (0.42 + i * 0.04);
       mesh.scale.setScalar(rock.size * (rock.launched ? 1.12 : 1) * (0.88 + speedN * 0.18));
