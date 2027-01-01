@@ -456,7 +456,7 @@ function updateHandTracks(result, timestamp, dt, poseResult) {
       track.motionTrail.push({ position: track.position.clone(), timestamp: now });
     }
     while (track.motionTrail.length &&
-      (now - track.motionTrail[0].timestamp > 620 || track.motionTrail.length > 20)) {
+      (now - track.motionTrail[0].timestamp > 1050 || track.motionTrail.length > 40)) {
       track.motionTrail.shift();
     }
 
