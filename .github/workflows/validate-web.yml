@@ -35,7 +35,7 @@ jobs:
 
           html = Path("index.html").read_text(encoding="utf-8")
           matches = re.findall(
-              r'<script\s+type=["\\']module["\\'][^>]*>(.*?)</script>',
+              r'<script\s+type="module"[^>]*>(.*?)</script>',
               html,
               flags=re.IGNORECASE | re.DOTALL,
           )
