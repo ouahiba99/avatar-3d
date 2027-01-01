@@ -566,9 +566,9 @@ class Avatar3D(ShowBase):
         return frame, detected
 
     def _update_webcam_texture(self, frame):
-        # Texture.F_rgba requires RGBA bytes; OpenCV frames arrive as BGR.
-        rgba = cv2.cvtColor(cv2.flip(frame, 0), cv2.COLOR_BGR2RGBA)
-        self.webcam_texture.setRamImage(rgba.tobytes())
+        # Panda3D Texture.setRamImage() expects native BGRA byte order for F_rgba.
+        bgra = cv2.cvtColor(cv2.flip(frame, 0), cv2.COLOR_BGR2BGRA)
+        self.webcam_texture.setRamImage(bgra.tobytes())
 
     def update_frame(self, task):
         frame, hands = self._read_and_track()
