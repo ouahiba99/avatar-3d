@@ -5,7 +5,7 @@ import {
   coverCrop,
   predictPosition,
   angleDelta,
-  computeParallelTransportFrames,
+  computeParallelTransportFramesInto,
   sampleCatmullRomInto
 } from "./motion_core.mjs";
 
@@ -33,6 +33,7 @@ const _vC = new THREE.Vector3();
 const _vDir = new THREE.Vector3();
 const _vSide = new THREE.Vector3();
 const _vUp = new THREE.Vector3(0, 1, 0);
+const FRAME_UP = { x: 0, y: 0, z: 1 };
 const _vCam = new THREE.Vector3(0, 0, 1);
 const _vMid = new THREE.Vector3();
 const _vStart = new THREE.Vector3();
@@ -620,6 +621,9 @@ class RibbonMesh {
 
     // Pre-allocated control-point buffer for zero-GC updates.
     this.points = Array.from({ length: segments + 1 }, () => ({ x: 0, y: 0, z: 0 }));
+    this.tangents = Array.from({ length: segments + 1 }, () => new THREE.Vector3());
+    this.normals = Array.from({ length: segments + 1 }, () => new THREE.Vector3());
+    this.binormals = Array.from({ length: segments + 1 }, () => new THREE.Vector3());
   }
 
   get material() { return this.mesh.material; }
@@ -629,7 +633,8 @@ class RibbonMesh {
   update(width, widthProfile, billboardBlend = 0.55) {
     const pts = this.points;
     const n = pts.length;
-    const { tangents, binormals, normals } = computeParallelTransportFrames(pts, { x: 0, y: 0, z: 1 });
+    computeParallelTransportFramesInto(pts, this.tangents, this.normals, this.binormals, FRAME_UP);
+    const tangents = this.tangents, binormals = this.binormals, normals = this.normals;
     const pos = this.posArray;
     const norm = this.normArray;
 
@@ -846,22 +851,23 @@ class HandEffect {
     );
     this.waterOrb.add(this.waterOrbCore);
 
-    this.waterDroplets = Array.from({ length: 8 }, (_, i) => {
-      const m = new THREE.Mesh(
-        new THREE.SphereGeometry(0.032 + (i % 3) * 0.015, 12, 10),
-        new THREE.MeshPhysicalMaterial({
-          color: i % 2 ? "#c7fbff" : "#4cd6f0",
-          emissive: "#1480a0",
-          emissiveIntensity: 0.25,
-          roughness: 0.04,
-          clearcoat: 1,
-          transparent: true,
-          opacity: 0.85
-        })
-      );
-      g.add(m);
-      return m;
+    this.waterDropletCount = 8;
+    this.waterDropletGeometry = new THREE.SphereGeometry(0.043, 12, 10);
+    this.waterDropletMaterial = new THREE.MeshPhysicalMaterial({
+      color: "#ffffff", emissive: "#1480a0", emissiveIntensity: 0.25,
+      roughness: 0.04, clearcoat: 1, transparent: true,
+      opacity: 0.85, depthWrite: false
     });
+    this.waterDroplets = new THREE.InstancedMesh(
+      this.waterDropletGeometry, this.waterDropletMaterial, this.waterDropletCount
+    );
+    this.waterDroplets.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.waterDropletDummy = new THREE.Object3D();
+    for (let i = 0; i < this.waterDropletCount; i++) {
+      this.waterDroplets.setColorAt(i, new THREE.Color(i % 2 ? "#c7fbff" : "#4cd6f0"));
+    }
+    if (this.waterDroplets.instanceColor) this.waterDroplets.instanceColor.needsUpdate = true;
+    g.add(this.waterDroplets);
   }
 
   _buildFire() {
@@ -1297,19 +1303,22 @@ class HandEffect {
     this.waterOrbCore.material.opacity = 0.72 * this.fade;
 
     // Suspended droplets travelling along the water body
-    this.waterDroplets.forEach((drop, i) => {
-      const u = ((i / this.waterDroplets.length) + time * 0.42) % 1;
+    for (let i = 0; i < this.waterDropletCount; i++) {
+      const u = ((i / this.waterDropletCount) + time * 0.42) % 1;
       const idx = Math.min(n - 1, Math.floor(u * (n - 1)));
       const anchor = ptsMain[idx];
       const wobble = time * 3.0 + i * 2.1;
-      drop.position.set(
+      this.waterDropletDummy.position.set(
         anchor.x + Math.cos(wobble) * (0.14 + (i % 3) * 0.06),
         anchor.y + Math.sin(wobble * 1.1) * (0.14 + (i % 3) * 0.05),
         anchor.z + Math.sin(wobble) * 0.12
       );
-      drop.scale.setScalar((0.75 + 0.35 * Math.sin(u * Math.PI)) * this.fade);
-      drop.material.opacity = 0.85 * this.fade;
-    });
+      this.waterDropletDummy.scale.setScalar((0.75 + 0.35 * Math.sin(u * Math.PI)) * this.fade);
+      this.waterDropletDummy.updateMatrix();
+      this.waterDroplets.setMatrixAt(i, this.waterDropletDummy.matrix);
+    }
+    this.waterDroplets.instanceMatrix.needsUpdate = true;
+    this.waterDroplets.material.opacity = 0.85 * this.fade;
   }
 
   _updateFire(hand, dt, time, speedN, charge, circular) {
@@ -1421,6 +1430,7 @@ export class ElementalStage {
   constructor(canvas, quality = "high") {
     this.canvas = canvas;
     this.quality = quality;
+    this.adaptiveScale = 1;
     this.scene = new THREE.Scene();
     this.environmentMap = createStudioEnvironment();
     this.scene.environment = this.environmentMap;
@@ -1522,9 +1532,32 @@ export class ElementalStage {
 
   setQuality(quality) {
     this.quality = quality;
-    const ratio = quality === "high" ? 1.7 : quality === "medium" ? 1.35 : 1;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, ratio));
+    this._applyPixelRatio();
+  }
+
+  setAdaptiveScale(scale) {
+    const next = clamp(scale, 0.68, 1);
+    if (Math.abs(next - this.adaptiveScale) < 0.025) return;
+    this.adaptiveScale = next;
+    this._applyPixelRatio();
+  }
+
+  _applyPixelRatio() {
+    const base = this.quality === "high" ? 1.7 : this.quality === "medium" ? 1.35 : 1;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, base * this.adaptiveScale));
     this.resize();
+  }
+
+  getDiagnostics() {
+    const info = this.renderer.info;
+    return {
+      drawCalls: info.render.calls,
+      triangles: info.render.triangles,
+      geometries: info.memory.geometries,
+      textures: info.memory.textures,
+      pixelRatio: this.renderer.getPixelRatio(),
+      adaptiveScale: this.adaptiveScale
+    };
   }
 
   resize() {

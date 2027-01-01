@@ -56,84 +56,102 @@ export function sampleCatmullRom(points, segments = 48, tension = 0.5) {
   return out;
 }
 
-/**
- * Compute twist-free parallel transport (Bishop) frames along a 3D polyline.
- * Returns { tangents, normals, binormals } of equal length to `points`.
- * Eliminates the sudden 180-degree flips of naive cross-product frames.
- */
-export function computeParallelTransportFrames(points, initialUp = { x: 0, y: 0, z: 1 }) {
-  const n = points.length;
-  const tangents = new Array(n);
-  const normals = new Array(n);
-  const binormals = new Array(n);
-  if (n === 0) return { tangents, normals, binormals };
+function writeVector(target, x, y, z) {
+  if (typeof target.set === "function") target.set(x, y, z);
+  else { target.x = x; target.y = y; target.z = z; }
+}
 
-  const normalize = (x, y, z, fallback = { x: 1, y: 0, z: 0 }) => {
-    const len = Math.hypot(x, y, z);
-    if (len < 1e-6) return { ...fallback };
-    return { x: x / len, y: y / len, z: z / len };
-  };
-  const cross = (a, b) => ({
-    x: a.y * b.z - a.z * b.y,
-    y: a.z * b.x - a.x * b.z,
-    z: a.x * b.y - a.y * b.x
-  });
-  const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+/** Fill caller-owned parallel-transport frame buffers without per-frame allocations. */
+export function computeParallelTransportFramesInto(points, tangents, normals, binormals, initialUp = { x: 0, y: 0, z: 1 }) {
+  const count = points.length;
+  if (tangents.length < count || normals.length < count || binormals.length < count) {
+    throw new RangeError("Frame output buffers must match the point count.");
+  }
+  if (!count) return 0;
 
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < count; i++) {
     const prev = points[Math.max(0, i - 1)];
-    const next = points[Math.min(n - 1, i + 1)];
-    tangents[i] = normalize(
-      next.x - prev.x,
-      next.y - prev.y,
-      next.z - prev.z,
-      i > 0 ? tangents[i - 1] : { x: 1, y: 0, z: 0 }
-    );
-  }
-
-  // Initial normal perpendicular to tangent[0]
-  const t0 = tangents[0];
-  let ref = initialUp;
-  if (Math.abs(dot(t0, ref)) > 0.92) {
-    ref = Math.abs(t0.y) < 0.9 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 };
-  }
-  const b0 = cross(t0, ref);
-  binormals[0] = normalize(b0.x, b0.y, b0.z, { x: 0, y: 1, z: 0 });
-  const n0 = cross(binormals[0], t0);
-  normals[0] = normalize(n0.x, n0.y, n0.z, { x: 0, y: 0, z: 1 });
-
-  // Rodrigues parallel transport from tangent[i-1] to tangent[i]
-  for (let i = 1; i < n; i++) {
-    const tPrev = tangents[i - 1];
-    const tCurr = tangents[i];
-    const axis = cross(tPrev, tCurr);
-    const axisLen = Math.hypot(axis.x, axis.y, axis.z);
-    let nx = normals[i - 1].x;
-    let ny = normals[i - 1].y;
-    let nz = normals[i - 1].z;
-    if (axisLen > 1e-6) {
-      const k = { x: axis.x / axisLen, y: axis.y / axisLen, z: axis.z / axisLen };
-      const cosA = clamp(dot(tPrev, tCurr), -1, 1);
-      const angle = Math.acos(cosA);
-      const sinA = Math.sin(angle);
-      const kDotN = k.x * nx + k.y * ny + k.z * nz;
-      const kCrossN = cross(k, { x: nx, y: ny, z: nz });
-      nx = nx * cosA + kCrossN.x * sinA + k.x * kDotN * (1 - cosA);
-      ny = ny * cosA + kCrossN.y * sinA + k.y * kDotN * (1 - cosA);
-      nz = nz * cosA + kCrossN.z * sinA + k.z * kDotN * (1 - cosA);
+    const next = points[Math.min(count - 1, i + 1)];
+    let x = next.x - prev.x, y = next.y - prev.y, z = next.z - prev.z;
+    let length = Math.hypot(x, y, z);
+    if (length < 1e-6) {
+      if (i > 0) { x = tangents[i - 1].x; y = tangents[i - 1].y; z = tangents[i - 1].z; }
+      else { x = 1; y = 0; z = 0; }
+      length = Math.max(Math.hypot(x, y, z), 1e-6);
     }
-    // Re-orthogonalize against tCurr to eliminate drift
-    const proj = nx * tCurr.x + ny * tCurr.y + nz * tCurr.z;
-    normals[i] = normalize(
-      nx - tCurr.x * proj,
-      ny - tCurr.y * proj,
-      nz - tCurr.z * proj,
-      normals[i - 1]
-    );
-    const bi = cross(tCurr, normals[i]);
-    binormals[i] = normalize(bi.x, bi.y, bi.z, binormals[i - 1]);
+    writeVector(tangents[i], x / length, y / length, z / length);
   }
 
+  const t0 = tangents[0];
+  let rx = initialUp.x, ry = initialUp.y, rz = initialUp.z;
+  if (Math.abs(t0.x * rx + t0.y * ry + t0.z * rz) > 0.92) {
+    if (Math.abs(t0.y) < 0.9) { rx = 0; ry = 1; rz = 0; }
+    else { rx = 1; ry = 0; rz = 0; }
+  }
+  let bx = t0.y * rz - t0.z * ry;
+  let by = t0.z * rx - t0.x * rz;
+  let bz = t0.x * ry - t0.y * rx;
+  let length = Math.hypot(bx, by, bz);
+  if (length < 1e-6) { bx = 0; by = 1; bz = 0; length = 1; }
+  bx /= length; by /= length; bz /= length;
+  writeVector(binormals[0], bx, by, bz);
+
+  let nx = by * t0.z - bz * t0.y;
+  let ny = bz * t0.x - bx * t0.z;
+  let nz = bx * t0.y - by * t0.x;
+  length = Math.hypot(nx, ny, nz) || 1;
+  nx /= length; ny /= length; nz /= length;
+  writeVector(normals[0], nx, ny, nz);
+
+  for (let i = 1; i < count; i++) {
+    const tp = tangents[i - 1], tc = tangents[i];
+    const ax = tp.y * tc.z - tp.z * tc.y;
+    const ay = tp.z * tc.x - tp.x * tc.z;
+    const az = tp.x * tc.y - tp.y * tc.x;
+    const axisLength = Math.hypot(ax, ay, az);
+    nx = normals[i - 1].x; ny = normals[i - 1].y; nz = normals[i - 1].z;
+    if (axisLength > 1e-6) {
+      const kx = ax / axisLength, ky = ay / axisLength, kz = az / axisLength;
+      const cosine = clamp(tp.x * tc.x + tp.y * tc.y + tp.z * tc.z, -1, 1);
+      const sine = Math.sin(Math.acos(cosine));
+      const kDotN = kx * nx + ky * ny + kz * nz;
+      const crossX = ky * nz - kz * ny;
+      const crossY = kz * nx - kx * nz;
+      const crossZ = kx * ny - ky * nx;
+      const oldX = nx, oldY = ny, oldZ = nz;
+      const oneMinusCosine = 1 - cosine;
+      nx = oldX * cosine + crossX * sine + kx * kDotN * oneMinusCosine;
+      ny = oldY * cosine + crossY * sine + ky * kDotN * oneMinusCosine;
+      nz = oldZ * cosine + crossZ * sine + kz * kDotN * oneMinusCosine;
+    }
+    const projection = nx * tc.x + ny * tc.y + nz * tc.z;
+    nx -= tc.x * projection; ny -= tc.y * projection; nz -= tc.z * projection;
+    length = Math.hypot(nx, ny, nz);
+    if (length < 1e-6) {
+      nx = normals[i - 1].x; ny = normals[i - 1].y; nz = normals[i - 1].z;
+      length = Math.max(Math.hypot(nx, ny, nz), 1e-6);
+    }
+    nx /= length; ny /= length; nz /= length;
+    writeVector(normals[i], nx, ny, nz);
+    bx = tc.y * nz - tc.z * ny;
+    by = tc.z * nx - tc.x * nz;
+    bz = tc.x * ny - tc.y * nx;
+    length = Math.hypot(bx, by, bz);
+    if (length < 1e-6) {
+      bx = binormals[i - 1].x; by = binormals[i - 1].y; bz = binormals[i - 1].z;
+      length = Math.max(Math.hypot(bx, by, bz), 1e-6);
+    }
+    writeVector(binormals[i], bx / length, by / length, bz / length);
+  }
+  return count;
+}
+
+/** Allocating convenience wrapper retained for non-hot-path callers. */
+export function computeParallelTransportFrames(points, initialUp = { x: 0, y: 0, z: 1 }) {
+  const tangents = Array.from({ length: points.length }, () => ({ x: 0, y: 0, z: 0 }));
+  const normals = Array.from({ length: points.length }, () => ({ x: 0, y: 0, z: 0 }));
+  const binormals = Array.from({ length: points.length }, () => ({ x: 0, y: 0, z: 0 }));
+  computeParallelTransportFramesInto(points, tangents, normals, binormals, initialUp);
   return { tangents, normals, binormals };
 }
 
@@ -141,46 +159,80 @@ export function computeParallelTransportFrames(points, initialUp = { x: 0, y: 0,
  * Sample a Catmull-Rom curve into preallocated vector-like targets.
  * Unlike getPoints(), this does not allocate a new Vector3 for every sample.
  */
-export function sampleCatmullRomInto(points, target, tension = 0.5) {
-  const n = points.length;
-  const m = target.length;
-  if (!n || !m) return target;
+function catmullRomAxis(v0, v1, v2, v3, t, tension) {
+  const t2 = t * t, t3 = t2 * t;
+  const m1 = tension * (v2 - v0), m2 = tension * (v3 - v1);
+  return (2 * t3 - 3 * t2 + 1) * v1 + (t3 - 2 * t2 + t) * m1 +
+    (-2 * t3 + 3 * t2) * v2 + (t3 - t2) * m2;
+}
 
-  const write = (out, x, y, z) => {
-    if (typeof out.set === "function") out.set(x, y, z);
-    else { out.x = x; out.y = y; out.z = z; }
-  };
+export function sampleCatmullRomInto(points, target, tension = 0.5) {
+  const n = points.length, m = target.length;
+  if (!n || !m) return target;
   if (n === 1) {
-    for (let i = 0; i < m; i++) write(target[i], points[0].x, points[0].y, points[0].z);
+    for (let i = 0; i < m; i++) writeVector(target[i], points[0].x, points[0].y, points[0].z);
     return target;
   }
-
-  const evalAxis = (v0, v1, v2, v3, t) => {
-    const t2 = t * t, t3 = t2 * t;
-    const m1 = tension * (v2 - v0);
-    const m2 = tension * (v3 - v1);
-    return (2 * t3 - 3 * t2 + 1) * v1 +
-      (t3 - 2 * t2 + t) * m1 +
-      (-2 * t3 + 3 * t2) * v2 +
-      (t3 - t2) * m2;
-  };
-
   for (let s = 0; s < m; s++) {
     const tGlobal = (m === 1 ? 0 : s / (m - 1)) * (n - 1);
-    const i1 = Math.min(Math.floor(tGlobal), n - 2);
-    const t = tGlobal - i1;
-    const p0 = points[Math.max(0, i1 - 1)];
-    const p1 = points[i1];
-    const p2 = points[i1 + 1];
-    const p3 = points[Math.min(n - 1, i1 + 2)];
-    write(
+    const i1 = Math.min(Math.floor(tGlobal), n - 2), t = tGlobal - i1;
+    const p0 = points[Math.max(0, i1 - 1)], p1 = points[i1];
+    const p2 = points[i1 + 1], p3 = points[Math.min(n - 1, i1 + 2)];
+    writeVector(
       target[s],
-      evalAxis(p0.x, p1.x, p2.x, p3.x, t),
-      evalAxis(p0.y, p1.y, p2.y, p3.y, t),
-      evalAxis(p0.z, p1.z, p2.z, p3.z, t)
+      catmullRomAxis(p0.x, p1.x, p2.x, p3.x, t, tension),
+      catmullRomAxis(p0.y, p1.y, p2.y, p3.y, t, tension),
+      catmullRomAxis(p0.z, p1.z, p2.z, p3.z, t, tension)
     );
   }
   return target;
+}
+
+/**
+ * Hysteretic frame-time controller that adapts render resolution without quality pumping.
+ */
+export class AdaptiveQualityController {
+  constructor(options = {}) {
+    this.minScale = options.minScale ?? 0.68;
+    this.maxScale = options.maxScale ?? 1;
+    this.step = options.step ?? 0.06;
+    this.slowThresholdMs = options.slowThresholdMs ?? 20.5;
+    this.fastThresholdMs = options.fastThresholdMs ?? 14.8;
+    this.downFrames = options.downFrames ?? 42;
+    this.upFrames = options.upFrames ?? 150;
+    this.emaAlpha = options.emaAlpha ?? 0.08;
+    this.scale = this.maxScale;
+    this.averageMs = null;
+    this.slowFrames = 0;
+    this.fastFrames = 0;
+  }
+  reset(scale = this.maxScale) {
+    this.scale = clamp(scale, this.minScale, this.maxScale);
+    this.averageMs = null;
+    this.slowFrames = 0;
+    this.fastFrames = 0;
+    return this.scale;
+  }
+  update(frameMs) {
+    if (!Number.isFinite(frameMs) || frameMs <= 0) return this.scale;
+    this.averageMs = this.averageMs === null ? frameMs :
+      this.averageMs + (frameMs - this.averageMs) * this.emaAlpha;
+    if (this.averageMs > this.slowThresholdMs) {
+      this.slowFrames++; this.fastFrames = 0;
+    } else if (this.averageMs < this.fastThresholdMs) {
+      this.fastFrames++; this.slowFrames = 0;
+    } else {
+      this.slowFrames = 0; this.fastFrames = 0;
+    }
+    if (this.slowFrames >= this.downFrames && this.scale > this.minScale) {
+      this.scale = Math.max(this.minScale, this.scale - this.step);
+      this.slowFrames = 0;
+    } else if (this.fastFrames >= this.upFrames && this.scale < this.maxScale) {
+      this.scale = Math.min(this.maxScale, this.scale + this.step * 0.5);
+      this.fastFrames = 0;
+    }
+    return this.scale;
+  }
 }
 
 export function coverCrop(sourceAspect, targetAspect) {

@@ -47,6 +47,7 @@ The effects intentionally use distinct motion languages:
 | 4 | Earth |
 | Space | Cast / release energy |
 | R | Reset effects |
+| Calibrate hand depth | Calibrate tracking button |
 | Pinch and hold | Charge |
 | Release pinch | Cast |
 | Open palm | Expand the field |
@@ -57,7 +58,7 @@ The effects intentionally use distinct motion languages:
 | Two visible hands | Form a live curved energy conduit between palms |
 | Space / Cast button | Trigger a manual release |
 
-The stage provides Performance, Balanced and Cinematic quality settings. A live energy meter shows pinch charge, while the active-form label reports moves such as CHARGE, GATHER, SWEEP and Earth-only SLAM. Hand tracking tries the GPU delegate first and falls back to CPU/WASM when unavailable. Both hand and optional pose inference run in a dedicated worker; pose tracking has a hand-only fallback. Node-based regression tests exercise the camera crop/mirror transform, perspective projection, landmark-jitter suppression, deliberate sweep response and frame-rate consistency.
+The stage provides Performance, Balanced and Cinematic quality settings, with an optional hysteretic adaptive render-scale controller that trades resolution for frame pacing when the device is overloaded. Live diagnostics expose FPS, draw calls, triangle count and adaptive render scale. Hand-depth calibration can reset the relative palm-size baseline without restarting the camera. Water droplets are rendered as an instanced batch; ribbon frames and spline samples use reusable buffers to keep the render hot path allocation-light. A live energy meter shows pinch charge, while the active-form label reports moves such as CHARGE, GATHER, SWEEP and Earth-only SLAM. Hand tracking tries the GPU delegate first and falls back to CPU/WASM when unavailable. Both hand and optional pose inference run in a dedicated worker; pose tracking has a hand-only fallback. Node-based regression tests exercise the camera crop/mirror transform, perspective projection, landmark-jitter suppression, deliberate sweep response and frame-rate consistency.
 
 ### Run locally
 

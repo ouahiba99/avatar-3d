@@ -13,7 +13,9 @@ import {
   dampScalar,
   sampleCatmullRom,
   sampleCatmullRomInto,
-  computeParallelTransportFrames
+  computeParallelTransportFrames,
+  computeParallelTransportFramesInto,
+  AdaptiveQualityController
 } from "../motion_core.mjs";
 
 const close = (actual, expected, tolerance = 1e-6) => {
@@ -212,6 +214,46 @@ test("sampleCatmullRomInto reuses output objects and preserves smooth endpoints"
   for (const point of target) {
     assert.ok(Number.isFinite(point.x) && Number.isFinite(point.y) && Number.isFinite(point.z));
   }
+});
+
+test("computeParallelTransportFramesInto reuses caller-owned frame buffers", () => {
+  const points = Array.from({ length: 40 }, (_, i) => {
+    const t = (i / 39) * Math.PI * 2;
+    return { x: Math.cos(t), y: Math.sin(t), z: t * 0.4 };
+  });
+  const makeBuffer = () => Array.from({ length: points.length }, () => ({ x: 0, y: 0, z: 0 }));
+  const tangents = makeBuffer(), normals = makeBuffer(), binormals = makeBuffer();
+  const identities = [tangents[0], normals[0], binormals[0]];
+  assert.equal(computeParallelTransportFramesInto(points, tangents, normals, binormals), points.length);
+  assert.equal(tangents[0], identities[0]);
+  assert.equal(normals[0], identities[1]);
+  assert.equal(binormals[0], identities[2]);
+  for (let i = 0; i < points.length; i++) {
+    const t = tangents[i], n = normals[i], b = binormals[i];
+    close(Math.hypot(t.x, t.y, t.z), 1, 1e-5);
+    close(Math.hypot(n.x, n.y, n.z), 1, 1e-5);
+    close(Math.hypot(b.x, b.y, b.z), 1, 1e-5);
+    close(t.x*n.x + t.y*n.y + t.z*n.z, 0, 1e-5);
+    close(t.x*b.x + t.y*b.y + t.z*b.z, 0, 1e-5);
+    close(n.x*b.x + n.y*b.y + n.z*b.z, 0, 1e-5);
+  }
+  assert.throws(() => computeParallelTransportFramesInto(points, [], [], []), /output buffers/);
+});
+
+test("adaptive quality lowers scale under sustained load and recovers gradually", () => {
+  const controller = new AdaptiveQualityController({
+    downFrames: 8, upFrames: 12, emaAlpha: 0.3,
+    slowThresholdMs: 20, fastThresholdMs: 15
+  });
+  for (let i = 0; i < 80; i++) controller.update(34);
+  const reduced = controller.scale;
+  assert.ok(reduced < 1 && reduced >= 0.68);
+  for (let i = 0; i < 180; i++) controller.update(10);
+  assert.ok(controller.scale > reduced);
+  assert.ok(controller.scale <= 1);
+  controller.reset();
+  assert.equal(controller.scale, 1);
+  assert.equal(controller.update(Number.NaN), 1);
 });
 
 test("computeParallelTransportFrames produces orthonormal twist-free frames on a 3D helix", () => {

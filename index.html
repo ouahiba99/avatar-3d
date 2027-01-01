@@ -76,6 +76,9 @@ button{cursor:pointer}
 .secondary:hover{border-color:#7fa3b8;background:#142633}
 .secondary:disabled{opacity:.42;cursor:not-allowed}
 .hint{margin:0;color:#8399a9;font-size:10px}
+.toggle{display:flex;align-items:center;gap:8px;color:#aebfca;font-size:10px;cursor:pointer}
+.toggle input{accent-color:#8bdbff;width:14px;height:14px}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #a6e7ff;outline-offset:3px}
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .stat{border:1px solid #263c4b;border-radius:8px;background:#0a151e;padding:8px 9px}
 .stat small{display:block;color:#879eae;font-size:8px;letter-spacing:.13em;text-transform:uppercase}
@@ -124,6 +127,8 @@ button{cursor:pointer}
       <div class="gesture"><strong id="gestureName">No hand detected</strong><br><span id="gestureHint">Show your palm to the camera to begin tracking.</span></div>
       <div class="charge-meter"><div class="charge-meta"><span>ENERGY CONTROL</span><b id="chargeValue">0%</b></div><div class="charge-track"><i id="chargeFill"></i></div></div>
       <div class="control-row"><label for="quality">Render quality</label><select id="quality"><option value="low">Performance</option><option value="medium">Balanced</option><option value="high" selected>Cinematic</option></select></div>
+      <label class="toggle"><input id="adaptiveQuality" type="checkbox" checked> Adapt render resolution to frame time</label>
+      <button class="secondary" id="calibrateBtn">◎ &nbsp; Calibrate hand tracking</button>
       <button class="secondary" id="castBtn">✦ &nbsp; Cast / release energy</button>
       <button class="secondary" id="resetBtn">↺ &nbsp; Reset effects</button>
       <button class="secondary" id="stopBtn" disabled>■ &nbsp; Stop camera</button>
@@ -135,6 +140,9 @@ button{cursor:pointer}
       <div class="stat"><small>Render rate</small><b id="fps">— FPS</b></div>
       <div class="stat"><small>Active form</small><b id="gestureShort">IDLE</b></div>
       <div class="stat"><small>Tracker</small><b id="trackerMode">OFFLINE</b></div>
+      <div class="stat"><small>Draw calls</small><b id="drawCalls">—</b></div>
+      <div class="stat"><small>Triangles</small><b id="triangles">—</b></div>
+      <div class="stat"><small>Render scale</small><b id="renderScale">100%</b></div>
     </div></section>
   </aside>
 </main>
@@ -148,7 +156,7 @@ button{cursor:pointer}
 <script type="module">
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js";
 import { ElementalStage } from "./web_vfx3d.js";
-import { OneEuroVectorFilter, RelativePalmDepth, classifyBendingMove, angleDelta as wrapAngleDelta } from "./motion_core.mjs";
+import { OneEuroVectorFilter, RelativePalmDepth, AdaptiveQualityController, classifyBendingMove, angleDelta as wrapAngleDelta } from "./motion_core.mjs";
 
 const $ = selector => document.querySelector(selector);
 const video = $("#webcam");
@@ -167,6 +175,9 @@ const ELEMENT_INFO = {
 
 let element = "air";
 let quality = "high";
+const adaptiveQuality = new AdaptiveQualityController();
+let adaptiveQualityEnabled = true;
+let lastDiagnosticsAt = 0;
 let visionWorker = null;
 let inferencePending = false;
 let poseResultCache = null;
@@ -199,7 +210,34 @@ document.querySelectorAll(".element").forEach(button => button.addEventListener(
 $("#quality").addEventListener("change", event => {
   quality = event.target.value;
   stage.setQuality(quality);
+  adaptiveQuality.reset(1);
+  stage.setAdaptiveScale(1);
 });
+$("#adaptiveQuality").addEventListener("change", event => {
+  adaptiveQualityEnabled = event.target.checked;
+  adaptiveQuality.reset(1);
+  stage.setAdaptiveScale(1);
+});
+
+function calibrateTracking() {
+  for (const track of tracks.values()) {
+    track.depthEstimator.reset();
+    track.positionFilter.reset();
+    track.stable = false;
+    track.pathHistory.length = 0;
+    track.motionTrail.length = 0;
+    track.renderTrail.length = 0;
+    track.velocity.set(0, 0, 0);
+    track.acceleration.set(0, 0, 0);
+    track.charge = 0;
+    track.pinching = false;
+  }
+  visibleHands = [];
+  stage.clear();
+  updateHUD([]);
+  $("#trackingText").textContent = "Tracking calibrated. Hold your palm at a comfortable distance.";
+}
+$("#calibrateBtn").addEventListener("click", calibrateTracking);
 
 function toMirroredPoint(point) {
   return { x: 1 - point.x, y: point.y, z: point.z || 0 };
@@ -280,6 +318,11 @@ function createTrack(center, handedness) {
     position: new THREE.Vector3(),
     velocity: new THREE.Vector3(),
     acceleration: new THREE.Vector3(),
+    previousPosition: new THREE.Vector3(),
+    measuredVelocity: new THREE.Vector3(),
+    measuredAcceleration: new THREE.Vector3(),
+    previousVelocity: new THREE.Vector3(),
+    renderTrail: [],
     angle: 0,
     angularVelocity: 0,
     pinching: false,
@@ -316,20 +359,25 @@ function measureCircularMotion(track, timestamp) {
   track.pathHistory.push({ x: track.position.x, y: track.position.y, t: timestamp });
   while (track.pathHistory.length && timestamp - track.pathHistory[0].t > 560) track.pathHistory.shift();
   const path = track.pathHistory;
-  if (path.length < 8) {
-    track.circularStrength = 0;
-    return;
+  if (path.length < 8) { track.circularStrength = 0; return; }
+  let centerX = 0, centerY = 0;
+  for (let i = 0; i < path.length; i++) { centerX += path[i].x; centerY += path[i].y; }
+  centerX /= path.length; centerY /= path.length;
+  let radiusSum = 0;
+  for (let i = 0; i < path.length; i++) radiusSum += Math.hypot(path[i].x - centerX, path[i].y - centerY);
+  const meanRadius = radiusSum / path.length;
+  let variance = 0, angularTravel = 0;
+  for (let i = 0; i < path.length; i++) {
+    const radius = Math.hypot(path[i].x - centerX, path[i].y - centerY);
+    const delta = radius - meanRadius;
+    variance += delta * delta;
+    if (i > 0) {
+      const ax = path[i - 1].x - centerX, ay = path[i - 1].y - centerY;
+      const bx = path[i].x - centerX, by = path[i].y - centerY;
+      angularTravel += Math.atan2(ax * by - ay * bx, ax * bx + ay * by);
+    }
   }
-  const center = path.reduce((sum, p) => ({ x: sum.x + p.x / path.length, y: sum.y + p.y / path.length }), { x: 0, y: 0 });
-  const vectors = path.map(p => ({ x: p.x - center.x, y: p.y - center.y }));
-  const radii = vectors.map(v => Math.hypot(v.x, v.y));
-  const meanRadius = radii.reduce((a, b) => a + b, 0) / radii.length;
-  const variance = radii.reduce((sum, r) => sum + Math.pow(r - meanRadius, 2), 0) / radii.length;
-  let angularTravel = 0;
-  for (let i = 1; i < vectors.length; i++) {
-    const a = vectors[i - 1], b = vectors[i];
-    angularTravel += Math.atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y);
-  }
+  variance /= path.length;
   const consistency = meanRadius > 0.12 ? clamp(1 - Math.sqrt(variance) / (meanRadius * 0.9), 0, 1) : 0;
   const radiusGate = smoothRadius(meanRadius);
   const travel = clamp((Math.abs(angularTravel) - 1.2) / 2.7, 0, 1);
@@ -417,24 +465,22 @@ function updateHandTracks(result, timestamp, dt, poseResult) {
     );
 
     const wasStable = track.stable;
-    const priorPosition = track.position.clone();
     if (!wasStable) {
       track.position.copy(target);
       track.velocity.set(0, 0, 0);
       track.acceleration.set(0, 0, 0);
+      track.previousVelocity.set(0, 0, 0);
       track.stable = true;
     } else {
+      track.previousPosition.copy(track.position);
       track.position.copy(target);
     }
-    const measuredVelocity = wasStable
-      ? track.position.clone().sub(priorPosition).multiplyScalar(1 / elapsed)
-      : new THREE.Vector3();
-    track.velocity.lerp(measuredVelocity, 1 - Math.exp(-elapsed * 11.5));
-    const measuredAcceleration = track.velocity.clone().sub(
-      track._previousVelocity || new THREE.Vector3()
-    ).multiplyScalar(1 / elapsed);
-    track.acceleration.lerp(measuredAcceleration, 1 - Math.exp(-elapsed * 5.0));
-    track._previousVelocity = track.velocity.clone();
+    if (wasStable) track.measuredVelocity.subVectors(track.position, track.previousPosition).multiplyScalar(1 / elapsed);
+    else track.measuredVelocity.set(0, 0, 0);
+    track.velocity.lerp(track.measuredVelocity, 1 - Math.exp(-elapsed * 11.5));
+    track.measuredAcceleration.subVectors(track.velocity, track.previousVelocity).multiplyScalar(1 / elapsed);
+    track.acceleration.lerp(track.measuredAcceleration, 1 - Math.exp(-elapsed * 5.0));
+    track.previousVelocity.copy(track.velocity);
     measureCircularMotion(track, now);
 
     const mirrored = landmarks.map(toMirroredPoint);
@@ -459,6 +505,10 @@ function updateHandTracks(result, timestamp, dt, poseResult) {
     while (track.motionTrail.length &&
       (now - track.motionTrail[0].timestamp > 1050 || track.motionTrail.length > 40)) {
       track.motionTrail.shift();
+    }
+    track.renderTrail.length = track.motionTrail.length;
+    for (let trailIndex = 0; trailIndex < track.motionTrail.length; trailIndex++) {
+      track.renderTrail[trailIndex] = track.motionTrail[trailIndex].position;
     }
 
     const handSpeed = track.velocity.length();
@@ -530,7 +580,7 @@ function updateHandTracks(result, timestamp, dt, poseResult) {
       pinching: track.pinching,
       moveName,
       castStyle,
-      motionTrail: track.motionTrail.map(sample => sample.position),
+      motionTrail: track.renderTrail,
       fist: track.fist,
       openPalm: track.openPalm,
       castEvent,
@@ -679,7 +729,7 @@ function dispatchCameraFrame(timestamp) {
   lastVideoTime = video.currentTime;
   inferencePending = true;
   createImageBitmap(video).then(bitmap => {
-    if (!running || !visionWorker) {
+    if (!running || !visionWorker || document.hidden) {
       bitmap.close();
       inferencePending = false;
       return;
@@ -696,7 +746,7 @@ function dispatchCameraFrame(timestamp) {
 }
 
 function renderLoop() {
-  if (!running) return;
+  if (!running || document.hidden) return;
   frameRequest = requestAnimationFrame(renderLoop);
   const now = performance.now();
   const dt = clamp((now - lastFrameAt) / 1000, 0.001, 0.05);
@@ -706,14 +756,21 @@ function renderLoop() {
   dispatchCameraFrame(Math.max(now, lastTimestamp + 0.1));
   lastTimestamp = Math.max(now, lastTimestamp + 0.1);
 
+  if (adaptiveQualityEnabled) stage.setAdaptiveScale(adaptiveQuality.update(dt * 1000));
+  else stage.setAdaptiveScale(1);
   stage.update(visibleHands, element, dt, now / 1000);
   // Cast events are edge-triggered; consume them once even when rendering at
   // twice the camera inference rate.
   visibleHands.forEach(hand => { hand.castEvent = false; });
   stage.render();
 
-  if (Math.floor(now / 250) !== Math.floor((now - dt * 1000) / 250)) {
+  if (now - lastDiagnosticsAt >= 250) {
+    lastDiagnosticsAt = now;
     $("#fps").textContent = Math.round(fpsValue) + " FPS";
+    const diagnostics = stage.getDiagnostics();
+    $("#drawCalls").textContent = diagnostics.drawCalls.toLocaleString();
+    $("#triangles").textContent = diagnostics.triangles.toLocaleString();
+    $("#renderScale").textContent = Math.round(diagnostics.adaptiveScale * 100) + "%";
   }
 }
 
@@ -759,7 +816,7 @@ async function startCamera() {
     $("#stopBtn").disabled = false;
     $("#trackerMode").textContent += " · WORKER";
     button.textContent = "Enable camera";
-    frameRequest = requestAnimationFrame(renderLoop);
+    if (!document.hidden) frameRequest = requestAnimationFrame(renderLoop);
   } catch (error) {
     console.error(error);
     running = false;
@@ -780,6 +837,7 @@ async function startCamera() {
 function stopCamera() {
   running = false;
   if (frameRequest) cancelAnimationFrame(frameRequest);
+  frameRequest = 0;
   if (visionWorker) {
     visionWorker.terminate();
     visionWorker = null;
@@ -804,12 +862,28 @@ function stopCamera() {
   $("#gestureName").textContent = "No hand detected";
   $("#gestureShort").textContent = "IDLE";
   $("#trackerMode").textContent = "OFFLINE";
+  $("#drawCalls").textContent = "—";
+  $("#triangles").textContent = "—";
+  $("#renderScale").textContent = "100%";
   $("#stopBtn").disabled = true;
 }
 
 function castNow() {
   if (visibleHands.length) manualCast = true;
 }
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    if (frameRequest) cancelAnimationFrame(frameRequest);
+    frameRequest = 0;
+    if (stream) stream.getVideoTracks().forEach(track => { track.enabled = false; });
+  } else if (running) {
+    if (stream) stream.getVideoTracks().forEach(track => { track.enabled = true; });
+    lastFrameAt = performance.now();
+    lastVideoTime = -1;
+    if (!frameRequest) frameRequest = requestAnimationFrame(renderLoop);
+  }
+});
+
 $("#startBtn").addEventListener("click", startCamera);
 $("#stopBtn").addEventListener("click", stopCamera);
 $("#castBtn").addEventListener("click", castNow);

@@ -115,7 +115,9 @@ try {
       trailVisible,
       trailFinite,
       earthLaunch,
-      conduitVisible
+      conduitVisible,
+      instancedDroplets: effect.waterDroplets?.isInstancedMesh === true,
+      diagnostics: stage.getDiagnostics()
     };
     stage.dispose();
     host.remove();
@@ -127,6 +129,9 @@ try {
   assert.ok(interaction.trailFinite, "path ribbon vertices must remain finite");
   assert.ok(interaction.earthLaunch, "Earth slam should launch the stone meshes");
   assert.ok(interaction.conduitVisible, "two hands should draw an energy conduit");
+  assert.ok(interaction.instancedDroplets, "water droplets should use InstancedMesh batching");
+  assert.ok(interaction.diagnostics.drawCalls > 0, "renderer diagnostics should expose draw calls");
+  assert.ok(interaction.diagnostics.triangles > 0, "renderer diagnostics should expose triangle count");
 
   await page.waitForTimeout(1500);
   await page.locator("#stopBtn").click();
