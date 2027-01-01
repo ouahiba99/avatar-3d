@@ -551,7 +551,7 @@ function handleVisionMessage(data) {
 
 function initializeVisionWorker() {
   return new Promise((resolve, reject) => {
-    const worker = new Worker("./vision_worker.js", { type: "module" });
+    const worker = new Worker("./vision_worker.js");
     visionWorker = worker;
     let settled = false;
     const timeout = window.setTimeout(() => {
