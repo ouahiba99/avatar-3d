@@ -122,3 +122,21 @@ export function springStep(position, velocity, target, dt, frequency = 8.5) {
   }
   return { position: nextPosition, velocity: nextVelocity };
 }
+
+
+/**
+ * Predict a short amount ahead to hide the 30 Hz camera / 60 Hz display
+ * cadence. The small displacement cap prevents overshoot after abrupt stops.
+ */
+export function predictPosition(position, velocity, horizon = 0.022, maxOffset = 0.16) {
+  if (!Array.isArray(position) || !Array.isArray(velocity) ||
+      position.length !== velocity.length ||
+      position.some(value => !Number.isFinite(value)) ||
+      velocity.some(value => !Number.isFinite(value))) {
+    throw new TypeError("Position and velocity must be finite vectors of equal length.");
+  }
+  const offset = velocity.map(value => value * clamp(horizon, 0, 0.05));
+  const length = Math.hypot(...offset);
+  const scale = length > maxOffset && length > 0 ? maxOffset / length : 1;
+  return position.map((value, index) => value + offset[index] * scale);
+}
