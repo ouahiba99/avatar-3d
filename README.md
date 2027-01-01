@@ -77,6 +77,12 @@ Camera frames are processed in the browser. This page does not upload or record 
 
 > **Performance note:** Body pose inference is a separate, lower-rate pass. For best results, keep the shoulders and elbows visible; show the knees too when you want stance-driven Earth movement. A cropped webcam view still supports hand-only control.
 
+## TouchDesigner Fire prototype
+
+An optional TouchDesigner output can receive live hand motion from the browser tracker. It uses a local WebSocket-to-OSC bridge and a procedural Script TOP fire plume; the browser keeps ownership of the webcam and the Three.js renderer remains available as a fallback.
+
+See [TouchDesigner setup and troubleshooting](touchdesigner/README.md). Start the local bridge, run the TouchDesigner network bootstrap, then use the **Connect TouchDesigner** control in the browser app.
+
 ## Desktop renderer
 
 Run the Python + Panda3D application:
