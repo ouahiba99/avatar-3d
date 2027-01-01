@@ -55,7 +55,7 @@ def build_avatar_fire_engine():
             xx /= max(1, width - 1)
             yy /= max(1, height - 1)
 
-            osc = op('oscin1')
+            osc = op('/project1/avatar_fire_engine/oscin1')
             active = _read(osc, 'active', 0.0)
             intensity = np.clip(_read(osc, 'intensity', 0.0), 0.0, 1.0)
             hand_x = np.clip(_read(osc, 'x', 0.5), 0.0, 1.0)
