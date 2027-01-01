@@ -623,7 +623,7 @@ class HandEffect {
   }
 
   _updateMotionTrail(hand, element, speedN, charge, time) {
-    const samples = (hand.motionTrail || []).slice(-18);
+    const samples = (hand.motionTrail || []).slice(-22);
     const active = samples.length >= 3 &&
       (speedN > 0.035 || charge > 0.08 || this.castAge < 0.42);
     if (!active) {
@@ -631,16 +631,54 @@ class HandEffect {
       this.motionTrailGlow.visible = false;
       return;
     }
-    const path = samples.map(point => point.clone());
-    const curve = new THREE.CatmullRomCurve3(path);
+
+    // Keep the trail in world space: it records the bender's actual gesture,
+    // then gives each element its own physical language.
+    const curve = new THREE.CatmullRomCurve3(samples);
     const points = curve.getPoints(64);
-    const width = 0.022 + speedN * 0.055 + charge * 0.035 + this.castPower * 0.025;
-    updateRibbon(this.motionTrailGlow, points, width * 2.4, time * 1.4, 0.54);
-    updateRibbon(this.motionTrailCore, points, width, time * 1.8, 0.62);
+    const tangent = new THREE.Vector3();
+    const side = new THREE.Vector3();
+    const normal = new THREE.Vector3(0, 0, 1);
+    const total = points.length - 1;
+    const turn = hand.circularDirection || 1;
+    for (let i = 0; i < points.length; i++) {
+      const u = i / total;
+      const p = points[i];
+      const before = points[Math.max(0, i - 1)];
+      const after = points[Math.min(total, i + 1)];
+      tangent.subVectors(after, before).normalize();
+      side.crossVectors(normal, tangent).normalize();
+      if (side.lengthSq() < 0.001) side.set(-tangent.y, tangent.x, 0);
+      const envelope = Math.sin(Math.PI * u);
+      if (element === "air") {
+        const orbit = (u * 3.2 + time * 0.22) * TAU * turn;
+        p.addScaledVector(side, Math.sin(orbit) * (0.035 + speedN * 0.065) * envelope);
+        p.z += Math.cos(orbit) * 0.055 * envelope;
+      } else if (element === "water") {
+        const wave = Math.sin(u * TAU * 2.4 - time * 1.8) * (0.045 + charge * 0.035);
+        p.addScaledVector(side, wave * envelope);
+        p.z += Math.sin(u * TAU * 1.6 - time * 1.25) * 0.07 * envelope;
+      } else if (element === "fire") {
+        const flicker = Math.sin(u * 41 - time * 13 + this.id) * 0.018;
+        p.addScaledVector(side, flicker * envelope);
+        p.z += Math.sin(u * 28 - time * 10) * 0.035 * envelope;
+      } else if (element === "earth") {
+        const grit = Math.sin(u * 15 + this.id) * 0.018 * envelope;
+        p.addScaledVector(side, grit);
+        p.z += Math.sin(u * 9 + this.id) * 0.018 * envelope;
+      }
+    }
+
+    const baseWidth = 0.022 + speedN * 0.055 + charge * 0.035 + this.castPower * 0.025;
+    const elementWidth = element === "water" ? 1.5 : element === "earth" ? 0.78 : element === "fire" ? 1.12 : 1;
+    const width = baseWidth * elementWidth;
+    const glowWidth = element === "air" ? 2.7 : element === "water" ? 2.15 : 2.35;
+    updateRibbon(this.motionTrailGlow, points, width * glowWidth, time * (element === "fire" ? 4.2 : 1.4), 0.54);
+    updateRibbon(this.motionTrailCore, points, width, time * (element === "water" ? 2.5 : 1.8), 0.62);
     const alpha = clamp(0.12 + speedN * 0.56 + charge * 0.24 +
       (this.castAge < 0.34 ? 0.2 : 0), 0, 0.9);
-    this.motionTrailCore.material.opacity = alpha;
-    this.motionTrailGlow.material.opacity = alpha * 0.34;
+    this.motionTrailCore.material.opacity = alpha * (element === "earth" ? 0.82 : 1);
+    this.motionTrailGlow.material.opacity = alpha * (element === "fire" ? 0.46 : 0.34);
     this.motionTrailCore.visible = true;
     this.motionTrailGlow.visible = true;
   }
