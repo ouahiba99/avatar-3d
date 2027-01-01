@@ -246,7 +246,7 @@ class HandEffect {
     this.root = new THREE.Group();
     this.root.name = "hand-effect-" + id;
     scene.add(this.root);
-    this.element = "air";
+    this.element = null;
     this.quality = quality;
     this.lastCast = -10;
     this.castAge = 10;
@@ -736,10 +736,13 @@ export class ElementalStage {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
-    const visibleHeight = 2 * this.camera.position.z * Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
+    const tangent = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
+    const visibleHeight = 2 * this.camera.position.z * tangent;
     const visibleWidth = visibleHeight * this.camera.aspect;
     if (this.videoMesh) {
-      this.videoMesh.scale.set(-visibleWidth / 24, visibleHeight / 13.5, 1);
+      const videoHeight = 2 * (this.camera.position.z - this.videoMesh.position.z) * tangent;
+      const videoWidth = videoHeight * this.camera.aspect;
+      this.videoMesh.scale.set(-videoWidth / 24, videoHeight / 13.5, 1);
     }
     this.worldWidth = visibleWidth;
     this.worldHeight = visibleHeight;
