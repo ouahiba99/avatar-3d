@@ -311,14 +311,19 @@ function updateHandTracks(result, timestamp, dt) {
     const rawStep = target.clone().sub(track.position);
     const rawSpeed = rawStep.length() / elapsed;
     const filter = 1 - Math.exp(-elapsed * (5.6 + Math.min(rawSpeed, 7.0) * 1.45));
+    const wasStable = track.stable;
     const priorPosition = track.position.clone();
-    if (!track.stable) {
+    if (!wasStable) {
       track.position.copy(target);
+      track.velocity.set(0, 0, 0);
+      track.acceleration.set(0, 0, 0);
       track.stable = true;
     } else {
       track.position.lerp(target, filter);
     }
-    const measuredVelocity = track.position.clone().sub(priorPosition).multiplyScalar(1 / elapsed);
+    const measuredVelocity = wasStable
+      ? track.position.clone().sub(priorPosition).multiplyScalar(1 / elapsed)
+      : new THREE.Vector3();
     const velocityAlpha = 1 - Math.exp(-elapsed * 8.5);
     track.velocity.lerp(measuredVelocity, velocityAlpha);
     const measuredAcceleration = track.velocity.clone().sub(track._previousVelocity || new THREE.Vector3()).multiplyScalar(1 / elapsed);
@@ -328,10 +333,11 @@ function updateHandTracks(result, timestamp, dt) {
     const mirrored = landmarks.map(toMirroredPoint);
     const sideVector = new THREE.Vector2(mirrored[17].x - mirrored[5].x, mirrored[5].y - mirrored[17].y);
     const rawAngle = Math.atan2(sideVector.y, sideVector.x);
-    let angleDelta = rawAngle - track.angle;
+    let angleDelta = wasStable ? rawAngle - track.angle : 0;
     angleDelta = (angleDelta + Math.PI) % (Math.PI * 2) - Math.PI;
     track.angularVelocity = lerp(track.angularVelocity, angleDelta / elapsed, 0.34);
-    track.angle += angleDelta * (1 - Math.exp(-elapsed * 10));
+    if (!wasStable) track.angle = rawAngle;
+    else track.angle += angleDelta * (1 - Math.exp(-elapsed * 10));
     const pose = classifyPose(landmarks, track, elapsed);
     track.castCooldown = Math.max(0, track.castCooldown - elapsed);
     let castEvent = pose.released;
