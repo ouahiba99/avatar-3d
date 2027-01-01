@@ -11,7 +11,7 @@ Avatar 3D has two experiences:
 
 **[Launch the live demo](https://ouahiba99.github.io/avatar-3d/)**
 
-The browser build renders real 3D geometry, layered materials, dynamic ribbons, depth-scaled particles and inertial rock meshes over a mirrored live camera feed. It is not a 2D canvas filter.
+The browser build renders real 3D geometry, physically based water materials, layered flame ribbons, dynamic vortex meshes, lit instanced 3D particles and inertial rock meshes over a perspective-matched live camera feed. It is not a 2D canvas filter. Hand anchors use spring-damped follow, while element energy responds to measured movement, circular travel and release impulses.
 
 ### Motion model
 
@@ -21,7 +21,7 @@ The browser pipeline combines MediaPipe hand landmarks with an optional Pose Lan
 - Use world-space hand landmarks as a depth cue for the 3D effect anchor.
 - Apply velocity-adaptive smoothing, stable track IDs, acceleration estimates and angular motion.
 - Recognize pinch/hold/release, open-palm expansion, fist compression, fast sweeps and circular hand paths.
-- When the upper body is visible, estimate shoulder/elbow/wrist extension, torso lean and knee bend. These cues alter the elemental response; when the pose model is unavailable or the body is cropped, hand-only control remains active.
+- When the upper body is visible, estimate shoulder/elbow/wrist extension, torso lean and knee bend. These cues alter water reach, fire projection, air-ring tilt and earth grounding; when the pose model is unavailable or the body is cropped, hand-only control remains active.
 - Blend two hands into a shared energy conduit.
 
 The effects intentionally use distinct motion languages:
