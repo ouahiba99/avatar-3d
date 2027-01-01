@@ -1,18 +1,35 @@
-# Avatar 3D → TouchDesigner Fire Prototype
+# Avatar 3D → TouchDesigner Cinematic Fire
 
-This is an optional desktop VFX output for the existing browser-based MediaPipe tracker. It does **not** replace the Three.js renderer and it does not open a second webcam.
+Optional desktop VFX output for the browser-based MediaPipe tracker. TouchDesigner does not open a second webcam: the browser retains camera ownership and sends only hand-motion metadata over loopback.
 
-## Data path
+## Signal path
 
-`Browser MediaPipe → browser_bridge.js → local WebSocket bridge → OSC/UDP → TouchDesigner OSC In CHOP → Script TOP fire renderer`
+`Browser MediaPipe → browser_bridge.js → WebSocket 127.0.0.1:8765 → OSC/UDP 127.0.0.1:7001 → OSC In CHOP → Script TOP → fire_out`
 
-- WebSocket listens only on `127.0.0.1:8765`.
-- OSC is sent only to `127.0.0.1:7001`.
-- The browser sends normalized hand position, world position, velocity, pinch/fist/open-palm state, charge, cast impulse and computed fire intensity.
-- The TouchDesigner Script TOP creates a procedural flame plume and embers that follow the hand anchor.
-- The existing browser VFX continue to render normally if TouchDesigner is disconnected.
+The WebSocket and OSC addresses are unchanged from the original working bridge.
 
-## 1. Install the local bridge (macOS)
+## Cinematic renderer
+
+The bootstrap creates `/project1/avatar_fire_engine`:
+
+| Operator | Purpose |
+| --- | --- |
+| `oscin1` | Receives `/avatar/fire/*` on UDP 7001 |
+| `fire_render` | 512×512 transparent RGBA procedural renderer |
+| `fire_callbacks` | Cached NumPy renderer and particle state |
+| `fire_out` | Stable output TOP for downstream compositing |
+
+The renderer combines:
+- Seven independently animated, tapered flame tongues with multi-frequency domain warping.
+- A brighter temperature-ramped inner core and a broad low-opacity glow.
+- Four drifting smoke wisps above the flame.
+- Persistent ember particles with per-particle velocity, lifetime, size and respawn.
+- Smoothed hand anchoring and energy response to reduce tracking jitter.
+- Charge-driven growth and a velocity/cast-driven directional flare.
+
+The output remains transparent RGBA. Composite `fire_out` over the camera or another scene using a TouchDesigner Composite TOP / Container COMP.
+
+## 1. Start the local bridge (macOS)
 
 From the repository root:
 
@@ -23,38 +40,45 @@ python -m pip install -r touchdesigner/bridge/requirements.txt
 python touchdesigner/bridge/server.py
 ```
 
-Keep this terminal running. It should report WebSocket port `8765` and OSC target `7001`.
+Keep the bridge terminal running. It listens on `127.0.0.1:8765` and sends OSC to `127.0.0.1:7001`.
 
-## 2. Build the TouchDesigner network
+If you already have a bridge process listening on port 8765, reuse it; do not start a second instance.
 
-1. Install and launch a TouchDesigner build compatible with your macOS / Apple Silicon system.
-2. Open a new project.
-3. Open the Textport (Option/Alt + T).
-4. Open `touchdesigner/project/build_fire_engine.py`, copy its full contents into the Textport, and execute it.
-5. The script creates `/project1/avatar_fire_engine` with an OSC In CHOP and a procedural Script TOP.
-6. View `/project1/avatar_fire_engine/fire_out` in a TOP viewer or drag it into a Container COMP for a larger output.
+## 2. Build / rebuild the TouchDesigner network
 
-The OSC In CHOP listens on UDP port 7001. If the fire TOP remains transparent, inspect the OSC In CHOP viewer and confirm that `/avatar/fire/*` channels are arriving. TouchDesigner builds can sanitize OSC channel names differently; the callback tries the common `avatar_fire_<name>` form and suffix matching.
+1. Open TouchDesigner on the same Mac.
+2. Open the Textport with Option/Alt + T.
+3. Execute the full contents of `touchdesigner/project/build_fire_engine.py`.
+4. The bootstrap replaces `/project1/avatar_fire_engine`. This resets that component, so save a copy of any custom edits inside it first.
+5. View `/project1/avatar_fire_engine/fire_out` or connect it to your compositor.
+
+The OSC In CHOP listens on UDP 7001. The callback supports common TouchDesigner OSC channel-name sanitizations. If the output is transparent, inspect `oscin1` and verify that the `active`, `intensity`, `x`, `y`, `charge`, and `cast` channels are changing.
 
 ## 3. Connect the browser
 
-1. Start the local bridge from step 1.
-2. Open the Avatar 3D web app on the same Mac.
-3. Click **Enable camera** and allow webcam access.
-4. Select **Fire**.
-5. Click **Connect TouchDesigner** in the new integration panel.
-6. Move your hand: the procedural fire plume should follow the mirrored hand position. Pinch to charge; release to send a brighter cast impulse.
+1. Open the Avatar 3D web app on the same Mac.
+2. Enable the webcam and select **Fire**.
+3. Click **Connect TouchDesigner**.
+4. Move your hand to steer the plume, pinch and hold to charge, then release / cast to produce a stronger directional flare.
 
-The bridge is optional. If it is not running, the browser application remains usable as before.
+The browser VFX continue to work when TouchDesigner is disconnected.
+
+## Performance and tuning
+
+- The current renderer is a 512×512 NumPy Script TOP. If cooking is too expensive, change `width, height = 512, 512` in `fire_callbacks` to `384, 384` or `256, 256`.
+- Check the Script TOP Info CHOP's `cook_time` and `errors` channels while moving.
+- For a higher-end production pass, the next optimization is to port the pixel-field generation to a GLSL TOP and keep particle simulation on the GPU. The Script TOP is retained here for broad compatibility and straightforward tuning.
+- If smoke is too strong over bright footage, reduce `smoke_alpha`; for less glow, reduce `glow`.
+- The renderer uses only built-in NumPy and TouchDesigner APIs; it does not require pip packages inside TouchDesigner.
 
 ## Troubleshooting
 
-- **Browser says connection failed:** ensure `server.py` is still running and the browser is on the same Mac. Use the default `ws://127.0.0.1:8765` endpoint.
-- **No OSC channels:** verify TouchDesigner OSC In CHOP port is 7001 and that another process is not using it.
-- **TOP is transparent:** inspect the OSC channel names and the Script TOP callback DAT. Set `active` to 1 and `intensity` to 0.8 temporarily to test the renderer.
-- **Performance:** the prototype uses a 512×512 NumPy Script TOP. Reduce `width, height` in `fire_callbacks` to 384 or 256 if cooking is expensive.
-- **Camera privacy:** the webcam stays in the browser. Only hand-motion values are sent over loopback; no video frames are sent to TouchDesigner or the bridge.
+- **Port 8765 already in use:** identify the listener with `lsof -nP -iTCP:8765 -sTCP:LISTEN`. If it is `touchdesigner/bridge/server.py`, leave it running and reuse it.
+- **No OSC channels:** run `lsof -nP -iUDP:7001` and confirm TouchDesigner owns the port.
+- **No flame:** inspect `oscin1`; confirm `active` becomes 1 and `intensity` rises above zero.
+- **TOP errors:** inspect the `fire_callbacks` DAT and Script TOP error flag. Confirm `fire_out` is connected to `fire_render`.
+- **Camera privacy:** webcam frames remain in the browser. Only hand tracking values are sent to the local bridge.
 
 ## Scope
 
-This first prototype intentionally implements **Fire only**. Water, Air and Earth can be added as separate TouchDesigner TOP/POP networks after validating the local data path and latency on the target machine.
+This TouchDesigner network currently implements Fire. Water, Air and Earth remain in the browser renderer / Panda3D desktop renderer and can be added to TouchDesigner as separate networks later.
