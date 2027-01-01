@@ -717,18 +717,38 @@ class HandEffect {
       ring.material.opacity = 0.2 + speedN * 0.2 + (hand.openPalm ? 0.12 : 0);
     });
     const pathsA = [], pathsB = [];
-    const phase = time * (1.05 + speedN * 1.6) * rotationSense + this.spin * 0.28;
+    const direction = (hand.direction || new THREE.Vector3(0, 1, 0)).clone().normalize();
+    const side = new THREE.Vector3(-direction.y, direction.x, 0).normalize();
+    const phase = time * (1.05 + speedN * 1.6 + circular * 0.7) * rotationSense + this.spin * 0.28;
+    const gust = hand.openPalm && (hand.velocity?.y || 0) > 0.22;
     for (let i = 0; i <= 72; i++) {
       const u = i / 72;
-      const a = -1.25 + u * TAU * 1.75 + phase;
-      const r = 0.18 + u * (0.78 + speedN * 0.36 + circular * 0.24 + this.castPower * 0.28);
-      pathsA.push(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r * 0.76, Math.sin(a * 1.6) * 0.24));
-      const b = a + Math.PI * 0.82;
-      const rb = r * 0.82;
-      pathsB.push(new THREE.Vector3(Math.cos(b) * rb, Math.sin(b) * rb * 0.76, Math.cos(a * 1.25) * 0.28));
+      if (circular > 0.24) {
+        // Circular palm redirection: a broad, expanding vortex around the hand.
+        const a = -1.25 + u * TAU * (1.7 + circular * 0.75) + phase;
+        const r = 0.24 + u * (1.15 + speedN * 0.52 + circular * 0.42 + this.castPower * 0.34);
+        pathsA.push(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r * 0.82, Math.sin(a * 1.6) * 0.28));
+        const b = a + Math.PI * 0.82;
+        pathsB.push(new THREE.Vector3(Math.cos(b) * r * 0.86, Math.sin(b) * r * 0.82, Math.cos(a * 1.25) * 0.34));
+      } else {
+        // Upward gust sweep: wind follows the palm vector and lifts at its tip.
+        const reach = 1.25 + speedN * 1.7 + bodyDrive * 0.55 + this.castPower * 0.55;
+        const envelope = Math.sin(Math.PI * u);
+        const curl = Math.sin(u * TAU * 0.72 + phase * 0.18) * (0.28 + speedN * 0.18);
+        const p = new THREE.Vector3()
+          .addScaledVector(direction, u * reach)
+          .addScaledVector(side, curl)
+          .add(new THREE.Vector3(0, envelope * (gust ? 0.95 : 0.52), 0));
+        p.z = Math.sin(u * TAU * 1.15 + phase) * 0.12;
+        pathsA.push(p);
+        const p2 = p.clone().addScaledVector(side, 0.16 + Math.sin(u * TAU) * 0.12);
+        p2.y += Math.sin(u * Math.PI) * 0.16;
+        p2.z -= 0.13;
+        pathsB.push(p2);
+      }
     }
-    updateRibbon(this.airRibbons[0], pathsA, 0.068 + speedN * 0.035, phase);
-    updateRibbon(this.airRibbons[1], pathsB, 0.046 + speedN * 0.025, -phase, 0.9);
+    updateRibbon(this.airRibbons[0], pathsA, 0.085 + speedN * 0.055, phase);
+    updateRibbon(this.airRibbons[1], pathsB, 0.058 + speedN * 0.04, -phase, 0.9);
     this.airAfterglow.scale.setScalar(0.74 + speedN * 0.2 + Math.sin(time * 3) * 0.05);
     this.airAfterglow.material.opacity = 0.035 + speedN * 0.065;
     if (Math.abs(hand.angularVelocity || 0) > 0.75) {
