@@ -137,6 +137,52 @@ export function computeParallelTransportFrames(points, initialUp = { x: 0, y: 0,
   return { tangents, normals, binormals };
 }
 
+/**
+ * Sample a Catmull-Rom curve into preallocated vector-like targets.
+ * Unlike getPoints(), this does not allocate a new Vector3 for every sample.
+ */
+export function sampleCatmullRomInto(points, target, tension = 0.5) {
+  const n = points.length;
+  const m = target.length;
+  if (!n || !m) return target;
+
+  const write = (out, x, y, z) => {
+    if (typeof out.set === "function") out.set(x, y, z);
+    else { out.x = x; out.y = y; out.z = z; }
+  };
+  if (n === 1) {
+    for (let i = 0; i < m; i++) write(target[i], points[0].x, points[0].y, points[0].z);
+    return target;
+  }
+
+  const evalAxis = (v0, v1, v2, v3, t) => {
+    const t2 = t * t, t3 = t2 * t;
+    const m1 = tension * (v2 - v0);
+    const m2 = tension * (v3 - v1);
+    return (2 * t3 - 3 * t2 + 1) * v1 +
+      (t3 - 2 * t2 + t) * m1 +
+      (-2 * t3 + 3 * t2) * v2 +
+      (t3 - t2) * m2;
+  };
+
+  for (let s = 0; s < m; s++) {
+    const tGlobal = (m === 1 ? 0 : s / (m - 1)) * (n - 1);
+    const i1 = Math.min(Math.floor(tGlobal), n - 2);
+    const t = tGlobal - i1;
+    const p0 = points[Math.max(0, i1 - 1)];
+    const p1 = points[i1];
+    const p2 = points[i1 + 1];
+    const p3 = points[Math.min(n - 1, i1 + 2)];
+    write(
+      target[s],
+      evalAxis(p0.x, p1.x, p2.x, p3.x, t),
+      evalAxis(p0.y, p1.y, p2.y, p3.y, t),
+      evalAxis(p0.z, p1.z, p2.z, p3.z, t)
+    );
+  }
+  return target;
+}
+
 export function coverCrop(sourceAspect, targetAspect) {
   if (!(sourceAspect > 0) || !(targetAspect > 0)) {
     throw new RangeError("Aspect ratios must be positive numbers.");

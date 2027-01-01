@@ -12,6 +12,7 @@ import {
   angleDelta,
   dampScalar,
   sampleCatmullRom,
+  sampleCatmullRomInto,
   computeParallelTransportFrames
 } from "../motion_core.mjs";
 
@@ -188,6 +189,28 @@ test("sampleCatmullRom interpolates endpoints smoothly and stays finite", () => 
   close(samples[24].y, 0);
   for (const p of samples) {
     assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z));
+  }
+});
+
+test("sampleCatmullRomInto reuses output objects and preserves smooth endpoints", () => {
+  const control = [
+    { x: 0, y: 0, z: 0 },
+    { x: 1, y: 1.5, z: 0.2 },
+    { x: 2, y: -0.5, z: 0.4 },
+    { x: 3, y: 0, z: 0 }
+  ];
+  const target = Array.from({ length: 49 }, () => ({ x: 0, y: 0, z: 0 }));
+  const identities = target.slice();
+  const returned = sampleCatmullRomInto(control, target);
+  assert.equal(returned, target);
+  assert.equal(target[0], identities[0]);
+  assert.equal(target[target.length - 1], identities[identities.length - 1]);
+  close(target[0].x, control[0].x);
+  close(target[0].y, control[0].y);
+  close(target[target.length - 1].x, control[control.length - 1].x);
+  close(target[target.length - 1].y, control[control.length - 1].y);
+  for (const point of target) {
+    assert.ok(Number.isFinite(point.x) && Number.isFinite(point.y) && Number.isFinite(point.z));
   }
 });
 

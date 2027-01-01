@@ -473,13 +473,16 @@ function updateHandTracks(result, timestamp, dt, poseResult) {
       zVelocity: track.velocity.z,
       twoHandVelocity: hands.length >= 1 ? smoothedTwoHandVelocity : 0
     });
-    let castEvent = pose.released;
-    let castStrength = pose.released ? track.charge : 0;
-    let castStyle = pose.released ? "release" : "sweep";
+    let castEvent = pose.released && track.castCooldown <= 0;
+    let castStrength = castEvent ? track.charge : 0;
+    let castStyle = "release";
+    if (castEvent) track.castCooldown = 0.34;
 
-    // A quick downward fist is the Earth form's grounded slam.
+    // A grounded Earth slam needs both downward velocity and a clear impulse;
+    // ordinary tracking jitter or slowly lowering a fist must not fire it.
     const earthSlam = element === "earth" && track.fist &&
-      track.velocity.y < -2.1 && track.slamCooldown <= 0;
+      track.velocity.y < -2.7 && track.acceleration.y < -8.0 &&
+      track.slamCooldown <= 0;
     if (!castEvent && earthSlam) {
       castEvent = true;
       castStrength = clamp(Math.abs(track.velocity.y) / 5.5, 0.35, 1);
@@ -487,9 +490,11 @@ function updateHandTracks(result, timestamp, dt, poseResult) {
       track.slamCooldown = 0.92;
       track.castCooldown = 0.92;
     }
-    if (!castEvent && track.openPalm && handSpeed > 3.4 && track.castCooldown <= 0) {
+    const committedSweep = track.openPalm && handSpeed > 3.9 &&
+      track.acceleration.length() > 8.5;
+    if (!castEvent && committedSweep && track.castCooldown <= 0) {
       castEvent = true;
-      castStrength = clamp(handSpeed / 7, 0.25, 1);
+      castStrength = clamp((handSpeed - 2.8) / 4.8, 0.28, 1);
       castStyle = "sweep";
       track.castCooldown = 0.82;
       track.lastSwipe = now;

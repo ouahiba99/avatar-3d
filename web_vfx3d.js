@@ -5,7 +5,8 @@ import {
   coverCrop,
   predictPosition,
   angleDelta,
-  computeParallelTransportFrames
+  computeParallelTransportFrames,
+  sampleCatmullRomInto
 } from "./motion_core.mjs";
 
 const TAU = Math.PI * 2;
@@ -799,6 +800,9 @@ class HandEffect {
     // Persistent world-space bending path ribbon
     this.motionTrailCore = new RibbonMesh(this.motionTrailGroup, 48, createTrailMaterial(), "bending-path-core");
     this.motionTrailCore.visible = false;
+    // Fixed-size scratch buffers: no per-frame spline/Vector3 allocations.
+    this.trailControlPoints = Array.from({ length: 24 }, () => new THREE.Vector3());
+    this.trailCumulative = new Float32Array(40);
 
     this.setElement("air");
   }
@@ -942,7 +946,9 @@ class HandEffect {
     this.spin += (hand.angularVelocity || 0) * dt;
 
     if (hand.direction && hand.direction.lengthSq() > 1e-4) {
-      this.lastDir.copy(hand.direction).normalize();
+      _vA.copy(hand.direction).normalize();
+      this.lastDir.lerp(_vA, 1 - Math.exp(-dt * 13.0));
+      this.lastDir.normalize();
     }
     // Separate delayed fluid/air momentum vectors so streams whip with lag & follow-through.
     const waterLag = 1 - Math.exp(-dt * 4.2);
@@ -1095,22 +1101,47 @@ class HandEffect {
       this.motionTrailCore.visible = false;
       return;
     }
-    const curve = new THREE.CatmullRomCurve3(samples.slice(-32));
-    const sampled = curve.getPoints(48);
+
+    // Resample by travelled distance, not array index. Camera inference cadence
+    // and the tracker's distance threshold are not perfectly uniform.
+    const count = Math.min(samples.length, this.trailCumulative.length);
+    const start = samples.length - count;
+    const cumulative = this.trailCumulative;
+    cumulative[0] = 0;
+    for (let i = 1; i < count; i++) {
+      cumulative[i] = cumulative[i - 1] +
+        samples[start + i].distanceTo(samples[start + i - 1]);
+    }
+    const totalLength = cumulative[count - 1];
+    if (totalLength < 0.025) {
+      this.motionTrailCore.visible = false;
+      return;
+    }
+
+    const controls = this.trailControlPoints;
+    for (let i = 0; i < controls.length; i++) {
+      const distance = totalLength * (i / (controls.length - 1));
+      let right = 1;
+      while (right < count - 1 && cumulative[right] < distance) right++;
+      const segmentLength = Math.max(cumulative[right] - cumulative[right - 1], 1e-6);
+      const alpha = clamp((distance - cumulative[right - 1]) / segmentLength, 0, 1);
+      controls[i].copy(samples[start + right - 1]).lerp(samples[start + right], alpha);
+    }
+
     const pts = this.motionTrailCore.points;
+    sampleCatmullRomInto(controls, pts, 0.5);
     for (let i = 0; i < pts.length; i++) {
-      const s = sampled[i];
       const u = i / (pts.length - 1);
       const env = Math.sin(Math.PI * u);
       const wave = element === "water"
-        ? Math.sin(u * TAU * 2.2 - time * 2.8) * 0.045 * env
+        ? Math.sin(u * TAU * 2.0 - time * 2.5) * 0.034 * env
         : element === "air"
-          ? Math.sin(u * TAU * 3.0 - time * 3.6) * 0.055 * env
+          ? Math.sin(u * TAU * 2.6 - time * 3.0) * 0.042 * env
           : 0;
-      pts[i].x = s.x;
-      pts[i].y = s.y + wave;
-      pts[i].z = s.z + Math.cos(u * TAU * 1.5 - time * 2.0) * 0.03 * env;
+      pts[i].y += wave;
+      pts[i].z += Math.cos(u * TAU * 1.35 - time * 1.8) * 0.022 * env;
     }
+
     const widthScale = element === "air" ? 0.28 : element === "water" ? 0.24 : element === "fire" ? 0.18 : 0.08;
     const w = widthScale * (0.65 + speedN * 0.75 + charge * 0.35);
     this.motionTrailCore.update(w, PROFILE_TRAIL, 0.7);
