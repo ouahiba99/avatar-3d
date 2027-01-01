@@ -364,7 +364,7 @@ function computeBodyInfluence(poseResult, center, now) {
 function updateHandTracks(result, timestamp, dt, poseResult) {
   const landmarksList = result.landmarks || [];
   const worldList = result.worldLandmarks || [];
-  const handednessList = result.handedness || [];
+  const handednessList = result.handednesses || result.handedness || [];
   const claimed = new Set();
   const hands = [];
   const now = timestamp;
