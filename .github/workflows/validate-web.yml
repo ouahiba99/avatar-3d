@@ -6,6 +6,9 @@ on:
     paths:
       - "index.html"
       - "web_vfx3d.js"
+      - "motion_core.mjs"
+      - "vision_worker.js"
+      - "tests/**"
       - ".github/workflows/validate-web.yml"
   pull_request:
     paths:
@@ -23,10 +26,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-      - name: Check Three.js renderer syntax
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check browser module syntax
         run: |
-          cp web_vfx3d.js /tmp/web_vfx3d.mjs
-          node --check /tmp/web_vfx3d.mjs
+          node --check web_vfx3d.js
+          node --check motion_core.mjs
+          cp vision_worker.js /tmp/vision_worker.mjs
+          node --check /tmp/vision_worker.mjs
+      - name: Run deterministic motion tests
+        run: node --test tests/motion-core.test.mjs
       - name: Extract and check browser module
         run: |
           python - <<'PY'
