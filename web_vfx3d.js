@@ -8,6 +8,7 @@ const smoothstep = (a, b, v) => {
   const t = clamp((v - a) / (b - a), 0, 1);
   return t * t * (3 - 2 * t);
 };
+const angleDelta = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 const PALETTES = {
   air: ["#d7f3ff", "#7bcfff", "#ffffff", "#4e99d6"],
   water: ["#37c8e8", "#8af0ff", "#e3ffff", "#1686b9"],
@@ -271,6 +272,10 @@ class HandEffect {
     this.bodyInfluence = 0;
     this.castPower = 0;
     this.lastCastStyle = "release";
+    this.previousElement = null;
+    this.elementTransitionAge = 1;
+    this.displayAngle = 0;
+    this.recoil = 0;
 
     this.core = new THREE.Mesh(
       new THREE.SphereGeometry(0.13, 24, 18),
@@ -417,6 +422,23 @@ class HandEffect {
       new THREE.MeshBasicMaterial({ color: "#b9f8ff", transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false })
     );
     this.waterOrb.add(this.waterOrbit);
+    this.waterDroplets = Array.from({ length: 5 }, (_, i) => {
+      const droplet = new THREE.Mesh(
+        new THREE.SphereGeometry(0.055 + (i % 2) * 0.018, 14, 10),
+        new THREE.MeshPhysicalMaterial({
+          color: i % 2 ? "#d7ffff" : "#63d8ef",
+          emissive: "#168da8",
+          emissiveIntensity: 0.22,
+          roughness: 0.035,
+          metalness: 0.02,
+          clearcoat: 1,
+          transparent: true,
+          opacity: 0.88
+        })
+      );
+      this.waterOrb.add(droplet);
+      return droplet;
+    });
   }
 
   _buildFire() {
@@ -476,9 +498,12 @@ class HandEffect {
 
   setElement(element) {
     if (!PALETTES[element] || element === this.element) return;
+    this.previousElement = this.element;
     this.element = element;
+    this.elementTransitionAge = 0;
     Object.entries(this.groups).forEach(([name, group]) => {
-      group.visible = name === element;
+      group.visible = name === element || name === this.previousElement;
+      if (name === element) group.scale.setScalar(0.78);
     });
     this.particles.setElement(element);
     this.core.material.color.set(PALETTES[element][2]);
@@ -501,11 +526,18 @@ class HandEffect {
       0.16
     );
     this.root.position.set(predicted[0], predicted[1], predicted[2]);
-    this.root.rotation.z = hand.angle || 0;
-    this.root.rotation.x = clamp(hand.normal?.x || 0, -1, 1) * 0.38;
-    this.root.rotation.y = clamp(hand.normal?.y || 0, -1, 1) * 0.32;
     const speed = hand.speed || 0;
     const speedN = clamp(speed / 5.5, 0, 1);
+    const velocityAngle = speed > 0.55
+      ? Math.atan2(hand.velocity.y, hand.velocity.x)
+      : (hand.angle || 0);
+    const targetAngle = (hand.angle || 0) + angleDelta(hand.angle || 0, velocityAngle) * speedN * 0.24;
+    this.displayAngle += angleDelta(this.displayAngle, targetAngle) * (1 - Math.exp(-dt * (5.5 + speedN * 4)));
+    this.root.rotation.z = this.displayAngle;
+    const acceleration = hand.acceleration || { x: 0, y: 0 };
+    this.root.rotation.x = damp(this.root.rotation.x, clamp((hand.normal?.x || 0) * 0.34 + acceleration.y * 0.018, -0.48, 0.48), 6.5, dt);
+    this.root.rotation.y = damp(this.root.rotation.y, clamp((hand.normal?.y || 0) * 0.3 - acceleration.x * 0.018, -0.42, 0.42), 6.5, dt);
+    this._updateElementTransition(dt);
     const charge = hand.charge || 0;
     const armExtension = clamp(hand.armExtension || 0, 0, 1);
     const torsoLean = clamp(hand.torsoLean || 0, -1, 1);
@@ -515,7 +547,9 @@ class HandEffect {
     this.energy = damp(this.energy, Math.max(speedN * 0.52, charge, bodyDrive * 0.26, hand.castEvent ? 1 : 0), 5.5, dt);
     this.castPower = damp(this.castPower, 0, 2.7, dt);
     const bodyScale = 1 + armExtension * 0.12 + stance * 0.055;
-    this.root.scale.setScalar(damp(this.root.scale.x || 1, bodyScale, 5, dt));
+    this.recoil = damp(this.recoil, 0, 8.5, dt);
+    const dynamicScale = bodyScale * (1 - this.recoil * 0.13 + this.energy * 0.035);
+    this.root.scale.setScalar(damp(this.root.scale.x || 1, dynamicScale, 7.2, dt));
     this.spin += (hand.angularVelocity || 0) * dt;
     this.castAge += dt;
     this.core.scale.setScalar(0.72 + charge * 0.74 + this.energy * 0.22 + Math.sin(time * 4.2 + this.id) * 0.035);
@@ -524,6 +558,7 @@ class HandEffect {
     this.coreHalo.scale.setScalar(0.86 + charge * 0.45 + Math.sin(time * 3.1) * 0.06);
 
     if (hand.castEvent) {
+      this.recoil = 1;
       this.lastCast = time;
       this.castAge = 0;
       this.lastCastStyle = hand.castStyle || "release";
@@ -610,6 +645,24 @@ class HandEffect {
     this.motionTrailGlow.visible = true;
   }
 
+  _updateElementTransition(dt) {
+    this.elementTransitionAge = Math.min(0.34, this.elementTransitionAge + dt);
+    const t = smoothstep(0, 0.34, this.elementTransitionAge);
+    Object.entries(this.groups).forEach(([name, group]) => {
+      if (name === this.element) {
+        group.visible = true;
+        group.scale.setScalar(0.78 + 0.22 * t);
+      } else if (name === this.previousElement && t < 1) {
+        group.visible = true;
+        group.scale.setScalar(1 - 0.22 * t);
+      } else {
+        group.visible = false;
+        group.scale.setScalar(1);
+      }
+    });
+    if (t >= 1) this.previousElement = null;
+  }
+
   _updateAir(hand, dt, time, speedN, bodyDrive = 0, torsoLean = 0) {
     const g = this.groups.air;
     const turn = hand.angularVelocity || 0;
@@ -672,6 +725,16 @@ class HandEffect {
     this.waterOrb.position.set(0, 0, 0.15);
     this.waterOrbit.rotation.x = 0.65 + Math.sin(time * 0.7) * 0.2;
     this.waterOrbit.rotation.y = time * 1.5;
+    this.waterDroplets.forEach((droplet, i) => {
+      const orbit = time * (1.05 + i * 0.075) + i * TAU / this.waterDroplets.length;
+      const radius = 0.43 + 0.08 * Math.sin(time * 2.2 + i * 1.7);
+      droplet.position.set(
+        Math.cos(orbit) * radius,
+        Math.sin(orbit * 1.12) * radius * 0.78,
+        0.12 + Math.sin(orbit * 1.8) * 0.16
+      );
+      droplet.scale.setScalar(0.72 + charge * 0.42 + speedN * 0.2);
+    });
     this.waterRibbon.material.opacity = 0.64 + speedN * 0.18 + charge * 0.1;
   }
 
@@ -924,8 +987,9 @@ export class ElementalStage {
       const midpoint = a.clone().add(b).multiplyScalar(0.5);
       const distance = a.distanceTo(b);
       this.pairGroup.visible = true;
+      this.pairBlend = damp(this.pairBlend || 0, 1, 8.5, dt);
       this.pairGroup.position.copy(midpoint);
-      this.pairGroup.scale.setScalar(clamp(1.25 - distance * 0.12, 0.55, 1.18));
+      this.pairGroup.scale.setScalar(clamp(1.25 - distance * 0.12, 0.55, 1.18) * this.pairBlend);
       this.pairRing.rotation.x = Math.sin(time * 0.8) * 0.55;
       this.pairRing.rotation.y = time * 1.35;
       this.pairOrb.scale.setScalar(0.85 + Math.sin(time * 3.8) * 0.12);
@@ -946,7 +1010,9 @@ export class ElementalStage {
       this.pairBeam.material.opacity = 0.44 + pairEnergy * 0.3;
       this.pairBeamGlow.material.opacity = 0.12 + pairEnergy * 0.2;
     } else {
-      this.pairGroup.visible = false;
+      this.pairBlend = damp(this.pairBlend || 0, 0, 9, dt);
+      this.pairGroup.visible = this.pairBlend > 0.015;
+      this.pairGroup.scale.setScalar(Math.max(0.001, this.pairBlend));
     }
     for (const hand of hands) {
       seen.add(hand.id);
