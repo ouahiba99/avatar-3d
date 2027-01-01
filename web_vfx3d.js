@@ -491,6 +491,7 @@ class HandEffect {
   update(hand, element, dt, time) {
     this.setElement(element);
     this.root.visible = true;
+    this.motionTrailGroup.visible = true;
     this.lastSeen = time;
     const p = hand.position;
     const predicted = predictPosition(
@@ -960,7 +961,10 @@ export class ElementalStage {
       if (!seen.has(id)) {
         const age = time - effect.lastSeen;
         effect.particles.update(dt, time);
-        if (age > 0.18) effect.root.visible = false;
+        if (age > 0.18) {
+          effect.root.visible = false;
+          effect.motionTrailGroup.visible = false;
+        }
         if (age > 2.2) {
           effect.dispose();
           this.effects.delete(id);
