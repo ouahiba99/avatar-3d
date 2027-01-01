@@ -754,6 +754,7 @@ export class ElementalStage {
     this.videoMesh.scale.x = -1;
     this.videoMesh.position.set(0, 0, -4.8);
     this.scene.add(this.videoMesh);
+    this.resize();
   }
 
   setQuality(quality) {
