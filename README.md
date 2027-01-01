@@ -24,6 +24,10 @@ The browser pipeline combines MediaPipe hand landmarks with an optional Pose Lan
 - When the upper body is visible, estimate shoulder/elbow/wrist extension, torso lean and knee bend. These cues alter water reach, fire projection, air-ring tilt and earth grounding; when the pose model is unavailable or the body is cropped, hand-only control remains active.
 - Blend two hands into a shared energy conduit.
 
+The visual direction is inspired by the expressive elemental martial-arts choreography of **Avatar: The Last Airbender**: readable forms, committed weight shifts, circular gathering, and decisive releases. The implementation remains original procedural VFX; it does not use show footage, characters, music, textures, or copied animation.
+
+Every hand now leaves a smoothed world-space ribbon that follows the actual wrist path. Its width and intensity react to speed and charge, and the ribbon disappears cleanly when tracking is lost. Two-hand mode draws a curved energy conduit between palms rather than only placing an orb between them.
+
 The effects intentionally use distinct motion languages:
 
 | Element | Motion design |
@@ -47,10 +51,13 @@ The effects intentionally use distinct motion languages:
 | Release pinch | Cast |
 | Open palm | Expand the field |
 | Closed fist | Compress the field |
-| Circular hand path | Gather / accelerate a vortex |
-| Two visible hands | Form a shared conduit |
+| Circular hand path | Gather / accelerate a vortex; the detected turn direction controls the spin |
+| Fast open-palm sweep | Send a directional gust, current, or flame |
+| Downward closed-fist motion with Earth selected | Raise a ground pulse and launch stone |
+| Two visible hands | Form a live curved energy conduit between palms |
+| Space / Cast button | Trigger a manual release |
 
-The stage provides Performance, Balanced and Cinematic quality settings. Hand tracking tries the GPU delegate first and falls back to CPU/WASM when unavailable. Both hand and optional pose inference run in a dedicated worker; pose tracking has a hand-only fallback. Node-based regression tests exercise the camera crop/mirror transform, perspective projection, landmark-jitter suppression, deliberate sweep response and frame-rate consistency.
+The stage provides Performance, Balanced and Cinematic quality settings. A live energy meter shows pinch charge, while the active-form label reports moves such as CHARGE, GATHER, SWEEP and Earth-only SLAM. Hand tracking tries the GPU delegate first and falls back to CPU/WASM when unavailable. Both hand and optional pose inference run in a dedicated worker; pose tracking has a hand-only fallback. Node-based regression tests exercise the camera crop/mirror transform, perspective projection, landmark-jitter suppression, deliberate sweep response and frame-rate consistency.
 
 ### Run locally
 
