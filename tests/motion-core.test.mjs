@@ -11,7 +11,7 @@ import {
 const close = (actual, expected, tolerance = 1e-6) => {
   assert.ok(
     Math.abs(actual - expected) <= tolerance,
-    \`expected \${actual} to be within \${tolerance} of \${expected}\`
+    "expected " + actual + " to be within " + tolerance + " of " + expected
   );
 };
 
@@ -77,7 +77,7 @@ test("One Euro filtering suppresses stationary landmark jitter", () => {
   const rms = values => Math.sqrt(values.reduce((sum, v) => sum + v * v, 0) / values.length);
   assert.ok(
     rms(filtered) < rms(raw) * 0.58,
-    \`jitter RMS should fall materially; raw=\${rms(raw)}, filtered=\${rms(filtered)}\`
+    "jitter RMS should fall materially; raw=" + rms(raw) + ", filtered=" + rms(filtered)
   );
 });
 
@@ -91,7 +91,7 @@ test("One Euro filter follows a deliberate sweep without excessive lag", () => {
   for (let i = 0; i <= 90; i++) {
     output = filter.update([i / 90], 1 / 30)[0];
   }
-  assert.ok(output > 0.93, \`end position should track the sweep, got \${output}\`);
+  assert.ok(output > 0.93, "end position should track the sweep, got " + output);
   assert.ok(output <= 1);
 });
 
