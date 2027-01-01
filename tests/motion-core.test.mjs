@@ -5,7 +5,8 @@ import {
   imageToViewport,
   viewportToWorld,
   OneEuroVectorFilter,
-  RelativePalmDepth
+  RelativePalmDepth,
+  predictPosition
 } from "../motion_core.mjs";
 
 const close = (actual, expected, tolerance = 1e-6) => {
@@ -118,4 +119,16 @@ test("relative palm-size depth is bounded and does not mistake local world Z for
   assert.ok(closer > 0);
   assert.ok(farther < 0);
   assert.ok(Math.abs(depth.update(10, 1 / 30)) <= 0.48);
+});
+
+
+test("render prediction bridges camera inference cadence with a bounded lead", () => {
+  const current = [1, 2, 0];
+  const velocity = [2, -1, 0.5];
+  const predicted = predictPosition(current, velocity, 0.022, 0.16);
+  close(predicted[0], 1.044);
+  close(predicted[1], 1.978);
+  close(predicted[2], 0.011);
+  const bounded = predictPosition([0, 0, 0], [50, 50, 0], 0.05, 0.1);
+  close(Math.hypot(...bounded), 0.1, 1e-6);
 });
