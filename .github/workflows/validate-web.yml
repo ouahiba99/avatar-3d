@@ -1,0 +1,46 @@
+name: Validate browser sources
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "web_vfx3d.js"
+      - ".github/workflows/validate-web.yml"
+  pull_request:
+    paths:
+      - "index.html"
+      - "web_vfx3d.js"
+      - ".github/workflows/validate-web.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Check Three.js renderer syntax
+        run: |
+          cp web_vfx3d.js /tmp/web_vfx3d.mjs
+          node --check /tmp/web_vfx3d.mjs
+      - name: Extract and check browser module
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+
+          html = Path("index.html").read_text(encoding="utf-8")
+          matches = re.findall(
+              r'<script\s+type=["\\']module["\\'][^>]*>(.*?)</script>',
+              html,
+              flags=re.IGNORECASE | re.DOTALL,
+          )
+          if len(matches) != 1:
+              raise SystemExit(f"Expected one browser module script, found {len(matches)}")
+          Path("/tmp/avatar-index.mjs").write_text(matches[0], encoding="utf-8")
+          PY
+          node --check /tmp/avatar-index.mjs
