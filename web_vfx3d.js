@@ -249,6 +249,7 @@ class HandEffect {
     this.element = null;
     this.quality = quality;
     this.lastCast = -10;
+    this.lastSeen = 0;
     this.castAge = 10;
     this.spin = 0;
     this.energy = 0;
@@ -433,6 +434,7 @@ class HandEffect {
   update(hand, element, dt, time) {
     this.setElement(element);
     this.root.visible = true;
+    this.lastSeen = time;
     const p = hand.position;
     this.root.position.copy(p);
     this.root.rotation.z = hand.angle || 0;
@@ -504,12 +506,13 @@ class HandEffect {
   _updateAir(hand, dt, time, speedN) {
     const g = this.groups.air;
     const turn = hand.angularVelocity || 0;
+    const circular = hand.circularStrength || 0;
     this.airRings.forEach((ring, i) => {
       const sign = i % 2 ? -1 : 1;
       ring.rotation.x += dt * (0.65 + i * 0.27) * sign;
       ring.rotation.y += dt * (0.48 + speedN * 1.45) * (i % 3 ? 1 : -1);
       ring.rotation.z += dt * (0.82 + Math.abs(turn) * 0.2) * sign;
-      const pulse = 1 + Math.sin(time * 2.6 + i * 1.3) * 0.045 + speedN * 0.12;
+      const pulse = 1 + Math.sin(time * 2.6 + i * 1.3) * 0.045 + speedN * 0.12 + circular * 0.16;
       ring.scale.set(1.18 * pulse, 0.78 * pulse, 1);
       ring.material.opacity = 0.2 + speedN * 0.2 + (hand.openPalm ? 0.12 : 0);
     });
@@ -518,7 +521,7 @@ class HandEffect {
     for (let i = 0; i <= 72; i++) {
       const u = i / 72;
       const a = -1.25 + u * TAU * 1.75 + phase;
-      const r = 0.18 + u * (0.78 + speedN * 0.36);
+      const r = 0.18 + u * (0.78 + speedN * 0.36 + circular * 0.24);
       pathsA.push(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r * 0.76, Math.sin(a * 1.6) * 0.24));
       const b = a + Math.PI * 0.82;
       const rb = r * 0.82;
@@ -536,7 +539,7 @@ class HandEffect {
   }
 
   _updateWater(hand, dt, time, speedN, charge) {
-    const phase = time * (1.45 + speedN * 1.1) + this.spin * 0.18;
+    const phase = time * (1.45 + speedN * 1.1 + (hand.circularStrength || 0) * 0.75) + this.spin * 0.18;
     const points = [], highlight = [];
     for (let i = 0; i <= 112; i++) {
       const u = i / 112;
@@ -565,7 +568,7 @@ class HandEffect {
   _updateFire(hand, dt, time, speedN, charge) {
     const direction = hand.direction || new THREE.Vector3(0, 1, 0);
     const side = new THREE.Vector3(-direction.y, direction.x, 0.18).normalize();
-    const length = 0.85 + speedN * 1.45 + charge * 0.72;
+    const length = 0.85 + speedN * 1.45 + charge * 0.72 + (hand.circularStrength || 0) * 0.32;
     this.fireRibbons.forEach((ribbon, layer) => {
       const points = [];
       const phase = time * (5.8 + layer * 1.2) + this.id * 1.7 + layer * 2.1;
@@ -604,7 +607,7 @@ class HandEffect {
           rock.velocity.multiplyScalar(0.1);
         }
       } else {
-        const angle = rock.angle + time * (0.72 + speedN * 0.22) * (i % 2 ? -1 : 1) + this.spin * 0.08;
+        const angle = rock.angle + time * (0.72 + speedN * 0.22 + (hand.circularStrength || 0) * 0.38) * (i % 2 ? -1 : 1) + this.spin * 0.08;
         const target = new THREE.Vector3(
           Math.cos(angle) * rock.radius * fistScale,
           Math.sin(angle) * rock.radius * 0.7 * fistScale + Math.sin(time * 2 + rock.phase) * 0.12,
@@ -713,6 +716,15 @@ export class ElementalStage {
     this.videoTexture.colorSpace = THREE.SRGBColorSpace;
     this.videoTexture.minFilter = THREE.LinearFilter;
     this.videoTexture.magFilter = THREE.LinearFilter;
+    const sourceAspect = (video.videoWidth || 16) / (video.videoHeight || 9);
+    const targetAspect = this.camera.aspect || (16 / 9);
+    if (sourceAspect > targetAspect) {
+      this.videoTexture.repeat.set(targetAspect / sourceAspect, 1);
+      this.videoTexture.offset.set((1 - targetAspect / sourceAspect) * 0.5, 0);
+    } else {
+      this.videoTexture.repeat.set(1, sourceAspect / targetAspect);
+      this.videoTexture.offset.set(0, (1 - sourceAspect / targetAspect) * 0.5);
+    }
     this.videoMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(24, 13.5),
       new THREE.MeshBasicMaterial({ map: this.videoTexture, toneMapped: false })
@@ -750,6 +762,20 @@ export class ElementalStage {
 
   update(hands, element, dt, time) {
     const seen = new Set();
+    hands.forEach(hand => { hand.twoHanded = hands.length >= 2; });
+    if (hands.length >= 2) {
+      const a = hands[0].position, b = hands[1].position;
+      const midpoint = a.clone().add(b).multiplyScalar(0.5);
+      const distance = a.distanceTo(b);
+      this.pairGroup.visible = true;
+      this.pairGroup.position.copy(midpoint);
+      this.pairGroup.scale.setScalar(clamp(1.25 - distance * 0.12, 0.55, 1.18));
+      this.pairRing.rotation.x = Math.sin(time * 0.8) * 0.55;
+      this.pairRing.rotation.y = time * 1.35;
+      this.pairOrb.scale.setScalar(0.85 + Math.sin(time * 3.8) * 0.12);
+    } else {
+      this.pairGroup.visible = false;
+    }
     for (const hand of hands) {
       seen.add(hand.id);
       let effect = this.effects.get(hand.id);
@@ -761,24 +787,14 @@ export class ElementalStage {
     }
     for (const [id, effect] of this.effects) {
       if (!seen.has(id)) {
-        effect.root.visible = false;
+        const age = time - effect.lastSeen;
+        effect.particles.update(dt, time);
+        if (age > 0.18) effect.root.visible = false;
+        if (age > 2.2) {
+          effect.dispose();
+          this.effects.delete(id);
+        }
       }
-    }
-
-    if (hands.length >= 2) {
-      const a = hands[0].position, b = hands[1].position;
-      const midpoint = a.clone().add(b).multiplyScalar(0.5);
-      const distance = a.distanceTo(b);
-      this.pairGroup.visible = true;
-      this.pairGroup.position.copy(midpoint);
-      this.pairGroup.scale.setScalar(clamp(1.25 - distance * 0.12, 0.55, 1.18));
-      this.pairRing.rotation.x = Math.sin(time * 0.8) * 0.55;
-      this.pairRing.rotation.y = time * 1.35;
-      this.pairOrb.scale.setScalar(0.85 + Math.sin(time * 3.8) * 0.12);
-      hands.forEach(h => { h.twoHanded = true; });
-    } else {
-      this.pairGroup.visible = false;
-      hands.forEach(h => { h.twoHanded = false; });
     }
     this.lastHands = hands;
   }
