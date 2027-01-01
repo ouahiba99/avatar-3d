@@ -279,10 +279,40 @@ function createTrack(center, handedness) {
     lastSwipe: 0,
     castCooldown: 0,
     lastDirection: new THREE.Vector3(0, 1, 0),
-    stable: false
+    stable: false,
+    pathHistory: [],
+    circularStrength: 0,
+    circularDirection: 1
   };
   tracks.set(track.id, track);
   return track;
+}
+function measureCircularMotion(track, timestamp) {
+  track.pathHistory.push({ x: track.position.x, y: track.position.y, t: timestamp });
+  while (track.pathHistory.length && timestamp - track.pathHistory[0].t > 560) track.pathHistory.shift();
+  const path = track.pathHistory;
+  if (path.length < 8) {
+    track.circularStrength = 0;
+    return;
+  }
+  const center = path.reduce((sum, p) => ({ x: sum.x + p.x / path.length, y: sum.y + p.y / path.length }), { x: 0, y: 0 });
+  const vectors = path.map(p => ({ x: p.x - center.x, y: p.y - center.y }));
+  const radii = vectors.map(v => Math.hypot(v.x, v.y));
+  const meanRadius = radii.reduce((a, b) => a + b, 0) / radii.length;
+  const variance = radii.reduce((sum, r) => sum + Math.pow(r - meanRadius, 2), 0) / radii.length;
+  let angularTravel = 0;
+  for (let i = 1; i < vectors.length; i++) {
+    const a = vectors[i - 1], b = vectors[i];
+    angularTravel += Math.atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y);
+  }
+  const consistency = meanRadius > 0.12 ? clamp(1 - Math.sqrt(variance) / (meanRadius * 0.9), 0, 1) : 0;
+  const radiusGate = smoothRadius(meanRadius);
+  const travel = clamp((Math.abs(angularTravel) - 1.2) / 2.7, 0, 1);
+  track.circularStrength = travel * consistency * radiusGate;
+  track.circularDirection = Math.sign(angularTravel) || track.circularDirection;
+}
+function smoothRadius(radius) {
+  return clamp(Math.min((radius - 0.16) / 0.34, (2.8 - radius) / 0.72), 0, 1);
 }
 function updateHandTracks(result, timestamp, dt) {
   const landmarksList = result.landmarks || [];
@@ -329,6 +359,7 @@ function updateHandTracks(result, timestamp, dt) {
     const measuredAcceleration = track.velocity.clone().sub(track._previousVelocity || new THREE.Vector3()).multiplyScalar(1 / elapsed);
     track.acceleration.lerp(measuredAcceleration, 1 - Math.exp(-elapsed * 5.2));
     track._previousVelocity = track.velocity.clone();
+    measureCircularMotion(track, now);
 
     const mirrored = landmarks.map(toMirroredPoint);
     const sideVector = new THREE.Vector2(mirrored[17].x - mirrored[5].x, mirrored[5].y - mirrored[17].y);
@@ -368,6 +399,8 @@ function updateHandTracks(result, timestamp, dt) {
       velocity: track.velocity,
       acceleration: track.acceleration,
       speed,
+      circularStrength: track.circularStrength,
+      circularDirection: track.circularDirection,
       angle: track.angle,
       angularVelocity: track.angularVelocity,
       normal,
@@ -397,9 +430,10 @@ function updateHUD(hands) {
   $("#trackingHud").textContent = hands.length ? hands.length + " HAND" + (hands.length > 1 ? "S" : "") + " · TRACKING" : "WAITING FOR HANDS";
   if (hands.length) {
     const hand = hands[0];
-    $("#gestureName").textContent = hand.gesture;
+    const gestureLabel = hand.pinching ? hand.gesture : hand.circularStrength > 0.42 ? "CIRCULAR FORM · GATHER" : hand.gesture;
+    $("#gestureName").textContent = gestureLabel;
     $("#gestureHint").textContent = hand.pinching ? "Keep holding to charge, then release to cast." : hand.openPalm ? "Spread your fingers and guide the element with a broad sweep." : hand.fist ? "A closed fist compresses the energy field." : "Try a circular path, a fast sweep or a controlled pinch.";
-    $("#gestureShort").textContent = hand.pinching ? "CHARGING" : hand.castEvent ? "CAST" : hand.openPalm ? "EXPAND" : hand.fist ? "COMPRESS" : "FLOW";
+    $("#gestureShort").textContent = hand.pinching ? "CHARGING" : hand.castEvent ? "CAST" : hand.circularStrength > 0.42 ? "CIRCLE" : hand.openPalm ? "EXPAND" : hand.fist ? "COMPRESS" : "FLOW";
     $("#trackingText").textContent = "Tracking " + hands.length + " hand" + (hands.length > 1 ? "s" : "") + " · " + hand.handedness + " · " + hand.gesture.toLowerCase();
   } else {
     $("#gestureName").textContent = "No hand detected";
