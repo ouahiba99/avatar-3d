@@ -1,4 +1,5 @@
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js";
+import { coverCrop, imageToViewport, viewportToWorld } from "./motion_core.mjs";
 
 const TAU = Math.PI * 2;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -267,9 +268,6 @@ class HandEffect {
     this.castAge = 10;
     this.spin = 0;
     this.energy = 0;
-    this.followPosition = new THREE.Vector3();
-    this.followVelocity = new THREE.Vector3();
-    this.followInitialized = false;
     this.bodyInfluence = 0;
 
     this.core = new THREE.Mesh(
@@ -454,15 +452,7 @@ class HandEffect {
     this.root.visible = true;
     this.lastSeen = time;
     const p = hand.position;
-    if (!this.followInitialized) {
-      this.followPosition.copy(p);
-      this.followInitialized = true;
-    }
-    const followAcceleration = p.clone().sub(this.followPosition).multiplyScalar(74)
-      .addScaledVector(this.followVelocity, -16.5);
-    this.followVelocity.addScaledVector(followAcceleration, dt);
-    this.followPosition.addScaledVector(this.followVelocity, dt);
-    this.root.position.copy(this.followPosition);
+    this.root.position.copy(p);
     this.root.rotation.z = hand.angle || 0;
     this.root.rotation.x = clamp(hand.normal?.x || 0, -1, 1) * 0.38;
     this.root.rotation.y = clamp(hand.normal?.y || 0, -1, 1) * 0.32;
@@ -751,19 +741,11 @@ export class ElementalStage {
       this.videoMesh.geometry.dispose();
       this.videoMesh.material.dispose();
     }
+    this.video = video;
     this.videoTexture = new THREE.VideoTexture(video);
     this.videoTexture.colorSpace = THREE.SRGBColorSpace;
     this.videoTexture.minFilter = THREE.LinearFilter;
     this.videoTexture.magFilter = THREE.LinearFilter;
-    const sourceAspect = (video.videoWidth || 16) / (video.videoHeight || 9);
-    const targetAspect = this.camera.aspect || (16 / 9);
-    if (sourceAspect > targetAspect) {
-      this.videoTexture.repeat.set(targetAspect / sourceAspect, 1);
-      this.videoTexture.offset.set((1 - targetAspect / sourceAspect) * 0.5, 0);
-    } else {
-      this.videoTexture.repeat.set(1, sourceAspect / targetAspect);
-      this.videoTexture.offset.set(0, (1 - sourceAspect / targetAspect) * 0.5);
-    }
     this.videoMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(24, 13.5),
       new THREE.MeshBasicMaterial({ map: this.videoTexture, toneMapped: false })
@@ -772,6 +754,19 @@ export class ElementalStage {
     this.videoMesh.position.set(0, 0, -4.8);
     this.scene.add(this.videoMesh);
     this.resize();
+  }
+
+  mapImageToWorld(imagePoint, depth = 0.35) {
+    const screenPoint = imageToViewport(imagePoint, this.videoCrop || {
+      x: 0, y: 0, width: 1, height: 1
+    }, true);
+    const world = viewportToWorld(screenPoint, depth, {
+      z: this.camera.position.z,
+      near: this.camera.near,
+      aspect: this.camera.aspect,
+      fovRadians: THREE.MathUtils.degToRad(this.camera.fov)
+    });
+    return new THREE.Vector3(world.x, world.y, world.z);
   }
 
   setQuality(quality) {
@@ -795,6 +790,12 @@ export class ElementalStage {
       const videoHeight = 2 * (this.camera.position.z - this.videoMesh.position.z) * tangent;
       const videoWidth = videoHeight * this.camera.aspect;
       this.videoMesh.scale.set(-videoWidth / 24, videoHeight / 13.5, 1);
+      this.videoCrop = coverCrop(
+        (this.video.videoWidth || 16) / (this.video.videoHeight || 9),
+        this.camera.aspect
+      );
+      this.videoTexture.repeat.set(this.videoCrop.width, this.videoCrop.height);
+      this.videoTexture.offset.set(this.videoCrop.x, this.videoCrop.y);
     }
     this.worldWidth = visibleWidth;
     this.worldHeight = visibleHeight;
