@@ -269,6 +269,8 @@ class HandEffect {
     this.spin = 0;
     this.energy = 0;
     this.bodyInfluence = 0;
+    this.castPower = 0;
+    this.lastCastStyle = "release";
 
     this.core = new THREE.Mesh(
       new THREE.SphereGeometry(0.13, 24, 18),
@@ -311,6 +313,32 @@ class HandEffect {
     this.shock.rotation.x = 0.08;
     this.root.add(this.shock);
     this.shock.visible = false;
+
+    // A persistent, world-space ribbon turns the actual wrist path into the
+    // elemental "form" instead of keeping every effect trapped at the palm.
+    this.motionTrailGroup = new THREE.Group();
+    this.motionTrailGroup.name = "motion-trail-" + id;
+    scene.add(this.motionTrailGroup);
+    this.motionTrailCore = createRibbon(
+      this.motionTrailGroup,
+      64,
+      new THREE.MeshBasicMaterial({
+        color: "#e9fbff", transparent: true, opacity: 0,
+        side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false
+      }),
+      "bending-path-core"
+    );
+    this.motionTrailGlow = createRibbon(
+      this.motionTrailGroup,
+      64,
+      new THREE.MeshBasicMaterial({
+        color: "#70cfff", transparent: true, opacity: 0,
+        side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false
+      }),
+      "bending-path-glow"
+    );
+    this.motionTrailCore.visible = false;
+    this.motionTrailGlow.visible = false;
     this.setElement("air");
   }
 
@@ -433,6 +461,17 @@ class HandEffect {
       new THREE.MeshStandardMaterial({ color: "#a9c38b", roughness: 0.62, metalness: 0.12, emissive: "#334f29", emissiveIntensity: 0.5, flatShading: true })
     );
     g.add(this.earthCore);
+    this.earthPulse = new THREE.Mesh(
+      new THREE.TorusGeometry(0.46, 0.026, 10, 96),
+      new THREE.MeshBasicMaterial({
+        color: "#d8c39b", transparent: true, opacity: 0,
+        side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false
+      })
+    );
+    this.earthPulse.rotation.x = Math.PI * 0.5;
+    this.earthPulse.position.y = -0.78;
+    this.earthPulse.visible = false;
+    g.add(this.earthPulse);
   }
 
   setElement(element) {
@@ -445,6 +484,8 @@ class HandEffect {
     this.core.material.color.set(PALETTES[element][2]);
     this.core.material.emissive.set(PALETTES[element][1]);
     this.coreHalo.material.color.set(PALETTES[element][0]);
+    this.motionTrailCore.material.color.set(PALETTES[element][2]);
+    this.motionTrailGlow.material.color.set(PALETTES[element][1]);
   }
 
   update(hand, element, dt, time) {
@@ -471,6 +512,7 @@ class HandEffect {
     const bodyDrive = clamp(hand.bodyDrive || 0, 0, 1);
     this.bodyInfluence = damp(this.bodyInfluence, bodyDrive, 4.2, dt);
     this.energy = damp(this.energy, Math.max(speedN * 0.52, charge, bodyDrive * 0.26, hand.castEvent ? 1 : 0), 5.5, dt);
+    this.castPower = damp(this.castPower, 0, 2.7, dt);
     const bodyScale = 1 + armExtension * 0.12 + stance * 0.055;
     this.root.scale.setScalar(damp(this.root.scale.x || 1, bodyScale, 5, dt));
     this.spin += (hand.angularVelocity || 0) * dt;
@@ -483,6 +525,8 @@ class HandEffect {
     if (hand.castEvent) {
       this.lastCast = time;
       this.castAge = 0;
+      this.lastCastStyle = hand.castStyle || "release";
+      this.castPower = Math.max(this.castPower, hand.castStrength || charge || 0.35);
       this.shock.visible = true;
       this.shock.scale.setScalar(0.26 + (hand.castStrength || 0) * 0.24);
       this.particles.emit(element === "earth" ? 42 : 30, new THREE.Vector3(), hand.direction, {
@@ -496,9 +540,18 @@ class HandEffect {
       if (element === "earth") {
         this.rocks.forEach((rock, i) => {
           rock.launched = true;
-          rock.velocity.copy(hand.direction).multiplyScalar(2.0 + (i % 3) * 0.46);
-          rock.velocity.y += 1.1 + (i % 4) * 0.16;
-          rock.velocity.z += 0.28 + (i % 2) * 0.16;
+          if (this.lastCastStyle === "slam") {
+            rock.position.y = -0.72;
+            rock.velocity.set(
+              hand.direction.x * 0.42,
+              2.7 + (i % 4) * 0.34 + (hand.castStrength || 0) * 0.65,
+              hand.direction.z * 0.36
+            );
+          } else {
+            rock.velocity.copy(hand.direction).multiplyScalar(2.0 + (i % 3) * 0.46);
+            rock.velocity.y += 1.1 + (i % 4) * 0.16;
+            rock.velocity.z += 0.28 + (i % 2) * 0.16;
+          }
         });
       }
     }
@@ -525,6 +578,7 @@ class HandEffect {
       });
     }
 
+    this._updateMotionTrail(hand, element, speedN, charge, time);
     if (element === "air") this._updateAir(hand, dt, time, speedN, bodyDrive, torsoLean);
     if (element === "water") this._updateWater(hand, dt, time, speedN, charge, armExtension);
     if (element === "fire") this._updateFire(hand, dt, time, speedN, charge, bodyDrive, armExtension);
@@ -532,26 +586,50 @@ class HandEffect {
     this.particles.update(dt, time);
   }
 
+  _updateMotionTrail(hand, element, speedN, charge, time) {
+    const samples = (hand.motionTrail || []).slice(-18);
+    const active = samples.length >= 3 &&
+      (speedN > 0.035 || charge > 0.08 || this.castAge < 0.42);
+    if (!active) {
+      this.motionTrailCore.visible = false;
+      this.motionTrailGlow.visible = false;
+      return;
+    }
+    const path = samples.map(point => point.clone());
+    const curve = new THREE.CatmullRomCurve3(path);
+    const points = curve.getPoints(64);
+    const width = 0.022 + speedN * 0.055 + charge * 0.035 + this.castPower * 0.025;
+    updateRibbon(this.motionTrailGlow, points, width * 2.4, time * 1.4, 0.54);
+    updateRibbon(this.motionTrailCore, points, width, time * 1.8, 0.62);
+    const alpha = clamp(0.12 + speedN * 0.56 + charge * 0.24 +
+      (this.castAge < 0.34 ? 0.2 : 0), 0, 0.9);
+    this.motionTrailCore.material.opacity = alpha;
+    this.motionTrailGlow.material.opacity = alpha * 0.34;
+    this.motionTrailCore.visible = true;
+    this.motionTrailGlow.visible = true;
+  }
+
   _updateAir(hand, dt, time, speedN, bodyDrive = 0, torsoLean = 0) {
     const g = this.groups.air;
     const turn = hand.angularVelocity || 0;
+    const rotationSense = hand.circularDirection || 1;
     const circular = hand.circularStrength || 0;
     this.airRings.forEach((ring, i) => {
       const sign = i % 2 ? -1 : 1;
       ring.rotation.x += dt * (0.65 + i * 0.27) * sign;
       ring.rotation.y = damp(ring.rotation.y, torsoLean * 0.42, 2.6, dt);
       ring.rotation.y += dt * (0.48 + speedN * 1.45 + bodyDrive * 0.35) * (i % 3 ? 1 : -1);
-      ring.rotation.z += dt * (0.82 + Math.abs(turn) * 0.2) * sign;
-      const pulse = 1 + Math.sin(time * 2.6 + i * 1.3) * 0.045 + speedN * 0.12 + circular * 0.16;
+      ring.rotation.z += dt * (0.82 + Math.abs(turn) * 0.2) * sign * rotationSense;
+      const pulse = 1 + Math.sin(time * 2.6 + i * 1.3) * 0.045 + speedN * 0.12 + circular * 0.16 + this.castPower * 0.12;
       ring.scale.set(1.18 * pulse, 0.78 * pulse, 1);
       ring.material.opacity = 0.2 + speedN * 0.2 + (hand.openPalm ? 0.12 : 0);
     });
     const pathsA = [], pathsB = [];
-    const phase = time * (1.05 + speedN * 1.6) + this.spin * 0.28;
+    const phase = time * (1.05 + speedN * 1.6) * rotationSense + this.spin * 0.28;
     for (let i = 0; i <= 72; i++) {
       const u = i / 72;
       const a = -1.25 + u * TAU * 1.75 + phase;
-      const r = 0.18 + u * (0.78 + speedN * 0.36 + circular * 0.24);
+      const r = 0.18 + u * (0.78 + speedN * 0.36 + circular * 0.24 + this.castPower * 0.28);
       pathsA.push(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r * 0.76, Math.sin(a * 1.6) * 0.24));
       const b = a + Math.PI * 0.82;
       const rb = r * 0.82;
@@ -569,12 +647,13 @@ class HandEffect {
   }
 
   _updateWater(hand, dt, time, speedN, charge, armExtension = 0) {
-    const phase = time * (1.45 + speedN * 1.1 + (hand.circularStrength || 0) * 0.75) + this.spin * 0.18;
+    const curl = hand.circularDirection || 1;
+    const phase = time * (1.45 + speedN * 1.1 + (hand.circularStrength || 0) * 0.75) * curl + this.spin * 0.18;
     const points = [], highlight = [];
     for (let i = 0; i <= 112; i++) {
       const u = i / 112;
-      const a = phase + u * TAU * (1.35 + charge * 0.5);
-      const radius = 0.17 + u * (0.98 + speedN * 0.35 + armExtension * 0.3);
+      const a = phase + u * TAU * (1.35 + charge * 0.5 + this.castPower * 0.28);
+      const radius = 0.17 + u * (0.98 + speedN * 0.35 + armExtension * 0.3 + this.castPower * 0.3);
       const p = new THREE.Vector3(
         Math.cos(a) * radius,
         Math.sin(a) * radius * 0.78,
@@ -598,7 +677,7 @@ class HandEffect {
   _updateFire(hand, dt, time, speedN, charge, bodyDrive = 0, armExtension = 0) {
     const direction = hand.direction || new THREE.Vector3(0, 1, 0);
     const side = new THREE.Vector3(-direction.y, direction.x, 0.18).normalize();
-    const length = 0.85 + speedN * 1.45 + charge * 0.72 + (hand.circularStrength || 0) * 0.32 + bodyDrive * 0.5 + armExtension * 0.22;
+    const length = 0.85 + speedN * 1.45 + charge * 0.72 + (hand.circularStrength || 0) * 0.32 + bodyDrive * 0.5 + armExtension * 0.22 + this.castPower * 1.25;
     this.fireRibbons.forEach((ribbon, layer) => {
       const points = [];
       const phase = time * (5.8 + layer * 1.2) + this.id * 1.7 + layer * 2.1;
@@ -626,6 +705,14 @@ class HandEffect {
     const grounded = 1 + stance * 0.26;
     const leanOffset = torsoLean * 0.2;
     this.earthCore.rotation.set(time * 0.4, time * 0.8, time * 0.6);
+    if (this.lastCastStyle === "slam" && this.castAge < 0.92) {
+      const t = clamp(this.castAge / 0.92, 0, 1);
+      this.earthPulse.visible = true;
+      this.earthPulse.scale.setScalar(0.18 + t * 3.25);
+      this.earthPulse.material.opacity = (1 - t) * 0.62;
+    } else {
+      this.earthPulse.visible = false;
+    }
     this.earthCore.scale.setScalar(0.8 + speedN * 0.24 + (hand.fist ? 0.18 : 0));
     this.rocks.forEach((rock, i) => {
       const mesh = rock.mesh;
@@ -657,6 +744,11 @@ class HandEffect {
 
   dispose() {
     this.particles.dispose();
+    this.motionTrailGroup.removeFromParent();
+    this.motionTrailCore.geometry.dispose();
+    this.motionTrailCore.material.dispose();
+    this.motionTrailGlow.geometry.dispose();
+    this.motionTrailGlow.material.dispose();
     this.root.traverse(obj => {
       if (obj.geometry) obj.geometry.dispose();
       if (obj.material) {
@@ -732,6 +824,22 @@ export class ElementalStage {
       new THREE.MeshBasicMaterial({ color: "#d8fbff", transparent: true, opacity: 0.66, blending: THREE.AdditiveBlending, depthWrite: false })
     );
     this.pairGroup.add(this.pairRing);
+    this.pairBeam = createRibbon(
+      this.pairGroup, 64,
+      new THREE.MeshBasicMaterial({
+        color: "#8feaff", transparent: true, opacity: 0.7,
+        side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false
+      }),
+      "two-hand-energy-current"
+    );
+    this.pairBeamGlow = createRibbon(
+      this.pairGroup, 64,
+      new THREE.MeshBasicMaterial({
+        color: "#c8f7ff", transparent: true, opacity: 0.22,
+        side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false
+      }),
+      "two-hand-energy-halo"
+    );
     this.pairGroup.visible = false;
     this.lastHands = [];
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -820,6 +928,22 @@ export class ElementalStage {
       this.pairRing.rotation.x = Math.sin(time * 0.8) * 0.55;
       this.pairRing.rotation.y = time * 1.35;
       this.pairOrb.scale.setScalar(0.85 + Math.sin(time * 3.8) * 0.12);
+      const start = a.clone().sub(midpoint);
+      const end = b.clone().sub(midpoint);
+      const bow = new THREE.Vector3(0, 0, 0.28 + Math.sin(time * 3.2) * 0.08);
+      const conduitCurve = new THREE.CatmullRomCurve3([
+        start,
+        start.clone().lerp(bow, 0.38),
+        bow,
+        end.clone().lerp(bow, 0.38),
+        end
+      ]);
+      const conduit = conduitCurve.getPoints(64);
+      const pairEnergy = clamp(1.15 - distance * 0.18, 0.28, 1);
+      updateRibbon(this.pairBeamGlow, conduit, 0.12 + pairEnergy * 0.08, time * 1.6, 0.56);
+      updateRibbon(this.pairBeam, conduit, 0.045 + pairEnergy * 0.035, -time * 2.1, 0.65);
+      this.pairBeam.material.opacity = 0.44 + pairEnergy * 0.3;
+      this.pairBeamGlow.material.opacity = 0.12 + pairEnergy * 0.2;
     } else {
       this.pairGroup.visible = false;
     }
