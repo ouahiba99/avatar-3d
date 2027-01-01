@@ -6,6 +6,8 @@ on:
     paths:
       - "index.html"
       - "web_vfx3d.js"
+      - "motion_core.mjs"
+      - "vision_worker.js"
       - "README.md"
   workflow_dispatch:
 
@@ -32,7 +34,7 @@ jobs:
       - name: Prepare browser-only site
         run: |
           mkdir -p _site
-          cp index.html web_vfx3d.js _site/
+          cp index.html web_vfx3d.js motion_core.mjs vision_worker.js _site/
       - name: Upload site artifact
         uses: actions/upload-pages-artifact@v5
         with:
