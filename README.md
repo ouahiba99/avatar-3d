@@ -11,15 +11,15 @@ Avatar 3D has two experiences:
 
 **[Launch the live demo](https://ouahiba99.github.io/avatar-3d/)**
 
-The browser build renders real 3D geometry, physically based water materials, layered flame ribbons, dynamic vortex meshes, lit instanced 3D particles and inertial rock meshes over a perspective-matched live camera feed. It is not a 2D canvas filter. Hand anchors use spring-damped follow, while element energy responds to measured movement, circular travel and release impulses.
+The browser build renders real 3D geometry, physically based water materials, layered flame ribbons, dynamic vortex meshes, lit instanced 3D particles and inertial rock meshes over a perspective-matched live camera feed. It is not a 2D canvas filter. Hand anchors use crop-aware camera projection and one adaptive filter; elemental energy responds to measured movement, circular travel and release impulses.
 
 ### Motion model
 
 The browser pipeline combines MediaPipe hand landmarks with an optional Pose Landmarker pass:
 
 - Track up to two hands with handedness and 21 hand landmarks per hand.
-- Use world-space hand landmarks as a depth cue for the 3D effect anchor.
-- Apply velocity-adaptive smoothing, stable track IDs, acceleration estimates and angular motion.
+- Use normalized landmarks for screen placement, map them through the exact mirrored cover-crop rectangle, and use a bounded apparent-palm-size cue for relative depth. MediaPipe hand-world landmarks remain local to the hand and are not misused as camera-space Z.
+- Apply a time-based One Euro vector filter, stable track IDs, acceleration estimates and angular motion. MediaPipe inference runs in a worker so hand/body model execution does not block the WebGL render loop.
 - Recognize pinch/hold/release, open-palm expansion, fist compression, fast sweeps and circular hand paths.
 - When the upper body is visible, estimate shoulder/elbow/wrist extension, torso lean and knee bend. These cues alter water reach, fire projection, air-ring tilt and earth grounding; when the pose model is unavailable or the body is cropped, hand-only control remains active.
 - Blend two hands into a shared energy conduit.
@@ -50,7 +50,7 @@ The effects intentionally use distinct motion languages:
 | Circular hand path | Gather / accelerate a vortex |
 | Two visible hands | Form a shared conduit |
 
-The stage provides Performance, Balanced and Cinematic quality settings. The hand tracker tries the GPU delegate first and falls back to CPU/WASM when the GPU delegate is unavailable. Pose tracking is optional and has a hand-only fallback.
+The stage provides Performance, Balanced and Cinematic quality settings. Hand tracking tries the GPU delegate first and falls back to CPU/WASM when unavailable. Both hand and optional pose inference run in a dedicated worker; pose tracking has a hand-only fallback. Node-based regression tests exercise the camera crop/mirror transform, perspective projection, landmark-jitter suppression, deliberate sweep response and frame-rate consistency.
 
 ### Run locally
 
