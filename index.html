@@ -140,7 +140,7 @@ button{cursor:pointer}
 <video id="webcam" playsinline muted autoplay style="display:none"></video>
 
 <script type="module">
-import { FilesetResolver, HandLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/vision_bundle.mjs";
+import { FilesetResolver, HandLandmarker, PoseLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/vision_bundle.mjs";
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js";
 import { ElementalStage } from "./web_vfx3d.js";
 
@@ -161,6 +161,10 @@ const ELEMENT_INFO = {
 let element = "air";
 let quality = "high";
 let landmarker = null;
+let poseLandmarker = null;
+let poseResultCache = null;
+let poseCacheTime = 0;
+let lastPoseTimestamp = 0;
 let stream = null;
 let running = false;
 let frameRequest = 0;
@@ -314,7 +318,50 @@ function measureCircularMotion(track, timestamp) {
 function smoothRadius(radius) {
   return clamp(Math.min((radius - 0.16) / 0.34, (2.8 - radius) / 0.72), 0, 1);
 }
-function updateHandTracks(result, timestamp, dt) {
+function computeBodyInfluence(poseResult, center, now) {
+  const fallback = { armExtension: 0, torsoLean: 0, stance: 0, bodyDrive: 0 };
+  if (!poseResult || now - poseCacheTime > 360 || !poseResult.landmarks?.[0]?.length) return fallback;
+  const pose = poseResult.landmarks[0];
+  const points = pose.map(toMirroredPoint);
+  const wristLeft = points[15], wristRight = points[16];
+  const leftScore = distance2(wristLeft, center);
+  const rightScore = distance2(wristRight, center);
+  const ids = leftScore <= rightScore ? [11, 13, 15] : [12, 14, 16];
+  const confidence = id => pose[id]?.visibility ?? pose[id]?.presence ?? 1;
+  if ([...ids, 11, 12, 23, 24].some(id => confidence(id) < 0.32)) return fallback;
+  const [shoulderId, elbowId, wristId] = ids;
+  const armLengthA = distance2(points[shoulderId], points[elbowId]);
+  const armLengthB = distance2(points[elbowId], points[wristId]);
+  const armExtension = clamp(
+    distance2(points[shoulderId], points[wristId]) / Math.max(armLengthA + armLengthB, 0.04),
+    0, 1
+  );
+  const shoulderMid = {
+    x: (points[11].x + points[12].x) * 0.5,
+    y: (points[11].y + points[12].y) * 0.5
+  };
+  const hipMid = {
+    x: (points[23].x + points[24].x) * 0.5,
+    y: (points[23].y + points[24].y) * 0.5
+  };
+  const torsoLean = clamp(
+    (shoulderMid.x - hipMid.x) / Math.max(Math.abs(shoulderMid.y - hipMid.y), 0.08),
+    -1, 1
+  );
+  const angleAt = (a, b, c) => {
+    const abx = a.x - b.x, aby = a.y - b.y;
+    const cbx = c.x - b.x, cby = c.y - b.y;
+    const denominator = Math.max(Math.hypot(abx, aby) * Math.hypot(cbx, cby), 1e-5);
+    return Math.acos(clamp((abx * cbx + aby * cby) / denominator, -1, 1));
+  };
+  const kneeBends = [[23, 25, 27], [24, 26, 28]]
+    .filter(ids => ids.every(id => confidence(id) > 0.32))
+    .map(([hip, knee, ankle]) => clamp((Math.PI - angleAt(points[hip], points[knee], points[ankle])) / 1.05, 0, 1));
+  const stance = kneeBends.length ? kneeBends.reduce((a, b) => a + b, 0) / kneeBends.length : 0;
+  const bodyDrive = clamp(armExtension * 0.62 + Math.abs(torsoLean) * 0.2 + stance * 0.18, 0, 1);
+  return { armExtension, torsoLean, stance, bodyDrive };
+}
+function updateHandTracks(result, timestamp, dt, poseResult) {
   const landmarksList = result.landmarks || [];
   const worldList = result.worldLandmarks || [];
   const handednessList = result.handedness || [];
@@ -370,6 +417,7 @@ function updateHandTracks(result, timestamp, dt) {
     if (!wasStable) track.angle = rawAngle;
     else track.angle += angleDelta * (1 - Math.exp(-elapsed * 10));
     const pose = classifyPose(landmarks, track, elapsed);
+    const body = computeBodyInfluence(poseResult, center, timestamp);
     track.castCooldown = Math.max(0, track.castCooldown - elapsed);
     let castEvent = pose.released;
     let castStrength = pose.released ? track.charge : 0;
@@ -401,6 +449,10 @@ function updateHandTracks(result, timestamp, dt) {
       speed,
       circularStrength: track.circularStrength,
       circularDirection: track.circularDirection,
+      armExtension: body.armExtension,
+      torsoLean: body.torsoLean,
+      stance: body.stance,
+      bodyDrive: body.bodyDrive,
       angle: track.angle,
       angularVelocity: track.angularVelocity,
       normal,
@@ -460,7 +512,16 @@ function renderLoop() {
       console.error("Hand tracking frame failed:", error);
       result = { landmarks: [], worldLandmarks: [], handedness: [] };
     }
-    visibleHands = updateHandTracks(result, timestamp, dt);
+    if (poseLandmarker && timestamp - lastPoseTimestamp >= 85) {
+      try {
+        poseResultCache = poseLandmarker.detectForVideo(video, timestamp);
+        poseCacheTime = timestamp;
+        lastPoseTimestamp = timestamp;
+      } catch (poseError) {
+        console.warn("Body pose frame failed; continuing with hand-only tracking.", poseError);
+      }
+    }
+    visibleHands = updateHandTracks(result, timestamp, dt, poseResultCache);
     if (manualCast) {
       visibleHands.forEach(hand => {
         hand.castEvent = true;
@@ -474,6 +535,25 @@ function renderLoop() {
   stage.update(visibleHands, element, dt, now / 1000);
   stage.render();
   if (videoFrameCount % 12 === 0) $("#fps").textContent = Math.round(fpsValue) + " FPS";
+}
+async function createPoseLandmarker(vision) {
+  const modelAssetPath = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+  try {
+    poseLandmarker = await PoseLandmarker.createFromOptions(vision, {
+      baseOptions: { modelAssetPath, delegate: "CPU" },
+      runningMode: "VIDEO",
+      numPoses: 1,
+      minPoseDetectionConfidence: 0.48,
+      minPosePresenceConfidence: 0.42,
+      minTrackingConfidence: 0.48,
+      outputSegmentationMasks: false
+    });
+    $("#trackerMode").textContent += " + BODY";
+  } catch (error) {
+    poseLandmarker = null;
+    console.warn("Body pose is unavailable; using hand-only tracking.", error);
+    $("#trackerMode").textContent += " · HANDS ONLY";
+  }
 }
 async function createLandmarker(vision) {
   const modelAssetPath = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
@@ -518,9 +598,13 @@ async function startCamera() {
     $("#engineStatus").textContent = "THREE.JS WEBGL LIVE";
     const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm");
     await createLandmarker(vision);
+    await createPoseLandmarker(vision);
     running = true;
     lastVideoTime = -1;
     lastTimestamp = 0;
+    lastPoseTimestamp = 0;
+    poseCacheTime = 0;
+    poseResultCache = null;
     lastFrameAt = performance.now();
     tracks.clear();
     visibleHands = [];
@@ -552,7 +636,11 @@ function stopCamera() {
   stream = null;
   video.srcObject = null;
   if (landmarker) landmarker.close();
+  if (poseLandmarker) poseLandmarker.close();
   landmarker = null;
+  poseLandmarker = null;
+  poseResultCache = null;
+  poseCacheTime = 0;
   tracks.clear();
   visibleHands = [];
   stage.clear();
