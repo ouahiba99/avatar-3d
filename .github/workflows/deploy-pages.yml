@@ -29,10 +29,14 @@ jobs:
         uses: actions/checkout@v6
       - name: Configure Pages
         uses: actions/configure-pages@v6
+      - name: Prepare browser-only site
+        run: |
+          mkdir -p _site
+          cp index.html web_vfx3d.js _site/
       - name: Upload site artifact
         uses: actions/upload-pages-artifact@v5
         with:
-          path: "."
+          path: "_site"
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
