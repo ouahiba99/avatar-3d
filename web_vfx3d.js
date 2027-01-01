@@ -44,35 +44,31 @@ class ParticleField {
       velocity: new THREE.Vector3(),
       life: 0,
       maxLife: 1,
-      size: 1,
+      size: 0.1,
+      rotation: new THREE.Vector3(),
+      spin: new THREE.Vector3(),
       color: new THREE.Color("#ffffff"),
       gravity: 0.0,
       drag: 0.985
     }));
-    const positions = new Float32Array(capacity * 3);
-    const colors = new Float32Array(capacity * 3);
-    const sizes = new Float32Array(capacity);
-    this.geometry = new THREE.BufferGeometry();
-    this.geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    this.geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-    this.geometry.setAttribute("aSize", new THREE.BufferAttribute(sizes, 1));
-    this.material = new THREE.PointsMaterial({
-      size: 0.24,
-      map: glowTexture,
-      transparent: true,
-      opacity: 0.88,
+    this.geometry = new THREE.IcosahedronGeometry(1, 1);
+    this.material = new THREE.MeshStandardMaterial({
+      color: "#ffffff",
+      emissive: "#ffffff",
+      emissiveIntensity: 0.22,
+      roughness: 0.28,
+      metalness: 0.025,
       vertexColors: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      sizeAttenuation: true,
-      alphaTest: 0.015
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false
     });
-    this.points = new THREE.Points(this.geometry, this.material);
-    this.points.frustumCulled = false;
-    parent.add(this.points);
+    this.mesh = new THREE.InstancedMesh(this.geometry, this.material, capacity);
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
+    this.mesh.count = capacity;
+    parent.add(this.mesh);
     this.palette = PALETTES.air.map(asColor);
-    this.positionAttribute = this.geometry.getAttribute("position");
-    this.colorAttribute = this.geometry.getAttribute("color");
   }
 
   setElement(element) {
@@ -102,7 +98,9 @@ class ParticleField {
       item.velocity.y += options.lift ?? 0;
       item.life = life * (0.72 + Math.random() * 0.72);
       item.maxLife = item.life;
-      item.size = 0.48 + Math.random() * 1.18;
+      item.size = 0.055 + Math.random() * 0.12;
+      item.rotation.set(Math.random() * TAU, Math.random() * TAU, Math.random() * TAU);
+      item.spin.set((Math.random() - 0.5) * 2.8, (Math.random() - 0.5) * 2.8, (Math.random() - 0.5) * 2.8);
       item.color.copy(palette[Math.floor(Math.random() * palette.length)]);
       item.gravity = gravity;
       item.drag = drag;
@@ -110,12 +108,8 @@ class ParticleField {
   }
 
   update(dt, time) {
-    const positions = this.positionAttribute.array;
-    const colors = this.colorAttribute.array;
-    const sizes = this.geometry.getAttribute("aSize").array;
     for (let i = 0; i < this.capacity; i++) {
       const p = this.items[i];
-      const k = i * 3;
       if (p.life > 0) {
         p.life -= dt;
         const fade = clamp(p.life / p.maxLife, 0, 1);
@@ -123,24 +117,26 @@ class ParticleField {
         p.velocity.multiplyScalar(Math.pow(p.drag, dt * 60));
         p.position.addScaledVector(p.velocity, dt);
         p.position.z += Math.sin(time * 2.1 + i * 1.71) * dt * 0.035;
-        positions[k] = p.position.x;
-        positions[k + 1] = p.position.y;
-        positions[k + 2] = p.position.z;
-        colors[k] = p.color.r * fade;
-        colors[k + 1] = p.color.g * fade;
-        colors[k + 2] = p.color.b * fade;
-        sizes[i] = p.size * (0.65 + (1 - fade) * 0.5);
+        p.rotation.addScaledVector(p.spin, dt);
+        tmpObject.position.copy(p.position);
+        tmpObject.rotation.set(p.rotation.x, p.rotation.y, p.rotation.z);
+        tmpObject.scale.setScalar(p.size * (0.62 + (1 - fade) * 0.38));
+        tmpObject.updateMatrix();
+        this.mesh.setMatrixAt(i, tmpObject.matrix);
+        tmpColor.copy(p.color).multiplyScalar(0.4 + fade * 0.6);
+        this.mesh.setColorAt(i, tmpColor);
       } else {
-        positions[k] = 0;
-        positions[k + 1] = -1000;
-        positions[k + 2] = 0;
-        colors[k] = colors[k + 1] = colors[k + 2] = 0;
-        sizes[i] = 0;
+        tmpObject.position.set(0, -1000, 0);
+        tmpObject.scale.setScalar(0);
+        tmpObject.rotation.set(0, 0, 0);
+        tmpObject.updateMatrix();
+        this.mesh.setMatrixAt(i, tmpObject.matrix);
+        tmpColor.setRGB(0, 0, 0);
+        this.mesh.setColorAt(i, tmpColor);
       }
     }
-    this.positionAttribute.needsUpdate = true;
-    this.colorAttribute.needsUpdate = true;
-    this.geometry.getAttribute("aSize").needsUpdate = true;
+    this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
   }
 
   clear() {
