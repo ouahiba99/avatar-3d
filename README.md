@@ -29,3 +29,15 @@ No upstream source files or textures are copied; particle textures are
 generated at runtime. The GPU particle alternative
 [p3d_gpu_particle](https://github.com/wezu/p3d_gpu_particle) uses GLSL 1.40 /
 OpenGL 3.1, so it is not used with this Mac's OpenGL 2.1 context.
+
+## Browser demo
+
+Try the browser-based elemental interaction demo:
+
+**[Launch Avatar 3D Live Demo](https://ouahiba99.github.io/avatar-3d/)**
+
+The browser demo uses MediaPipe Tasks Vision and the webcam to track hands locally, with selectable Air, Water, Fire, and Earth visual effects. Camera access requires HTTPS and user permission.
+
+> The live page is a lightweight browser companion inspired by the Python/Panda3D renderer. It is not the desktop Panda3D application running in the browser; the original local application and its full procedural 3D effects remain available through the Python setup below.
+
+GitHub Actions deploys the root index.html to GitHub Pages when it changes on main.
