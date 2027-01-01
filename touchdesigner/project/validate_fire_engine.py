@@ -7,6 +7,7 @@ TouchDesigner to be installed on the CI runner.
 from __future__ import annotations
 
 import ast
+import textwrap
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,7 +31,7 @@ def extract_callback(source: str) -> str:
         if isinstance(value, ast.Call) and value.args:
             literal = value.args[0]
             if isinstance(literal, ast.Constant) and isinstance(literal.value, str):
-                return literal.value
+                return textwrap.dedent(literal.value)
     raise AssertionError("Could not find callbacks.text embedded Script TOP source")
 
 
