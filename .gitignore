@@ -1,0 +1,9 @@
+.venv/
+.cache/
+__pycache__/
+tempCodeRunnerFile.py
+*.pt
+*.task
+Interactive-3D-Particle-System/
+.DS_Store
+.env

@@ -1,0 +1,4 @@
+mediapipe==0.10.21
+numpy>=1.26,<2
+opencv-contrib-python>=4.8,<4.12
+panda3d>=1.10.14
