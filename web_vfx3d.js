@@ -17,6 +17,42 @@ const asColor = value => new THREE.Color(value);
 const tmpObject = new THREE.Object3D();
 const tmpColor = new THREE.Color();
 
+function createStudioEnvironment() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1024;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d");
+  const base = ctx.createLinearGradient(0, 0, 0, 512);
+  base.addColorStop(0, "#607888");
+  base.addColorStop(0.24, "#273f4d");
+  base.addColorStop(0.58, "#182832");
+  base.addColorStop(1, "#090f15");
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, 1024, 512);
+  const panels = [
+    [115, 66, 155, 92], [386, 28, 92, 154],
+    [710, 54, 168, 106], [926, 238, 58, 132]
+  ];
+  for (const [x, y, w, h] of panels) {
+    const halo = ctx.createRadialGradient(x + w * 0.5, y + h * 0.5, 2, x + w * 0.5, y + h * 0.5, Math.max(w, h) * 1.2);
+    halo.addColorStop(0, "rgba(220,246,255,0.48)");
+    halo.addColorStop(1, "rgba(120,190,220,0)");
+    ctx.fillStyle = halo;
+    ctx.fillRect(x - w, y - h, w * 3, h * 3);
+    ctx.fillStyle = "rgba(238,249,255,0.92)";
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = "rgba(255,255,255,0.98)";
+    ctx.fillRect(x + w * 0.08, y + h * 0.06, w * 0.84, h * 0.09);
+  }
+  ctx.fillStyle = "rgba(90,165,195,0.12)";
+  ctx.fillRect(0, 325, 1024, 4);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.mapping = THREE.EquirectangularReflectionMapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 
 class ParticleField {
   constructor(parent, capacity = 210) {
@@ -641,6 +677,9 @@ export class ElementalStage {
     this.canvas = canvas;
     this.quality = quality;
     this.scene = new THREE.Scene();
+    this.environmentMap = createStudioEnvironment();
+    this.scene.environment = this.environmentMap;
+    this.scene.environmentIntensity = 0.58;
     this.camera = new THREE.PerspectiveCamera(34, 16 / 9, 0.1, 90);
     this.camera.position.set(0, 0, 18);
     this.camera.lookAt(0, 0, 0);
@@ -819,5 +858,6 @@ export class ElementalStage {
       this.videoMesh.material.dispose();
     }
     this.renderer.dispose();
+    this.environmentMap.dispose();
   }
 }
