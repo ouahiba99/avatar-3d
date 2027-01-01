@@ -1,8 +1,7 @@
-import {
-  FilesetResolver,
-  HandLandmarker,
-  PoseLandmarker
-} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/vision_bundle.mjs";
+// MediaPipe's classic bundle is required here: its WASM loader uses importScripts,
+// which is not available inside an ES-module worker.
+importScripts("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/vision_bundle.js");
+const { FilesetResolver, HandLandmarker, PoseLandmarker } = self.Vision || {};
 
 let handLandmarker = null;
 let poseLandmarker = null;
