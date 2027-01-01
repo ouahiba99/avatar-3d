@@ -110,7 +110,7 @@ def build_avatar_fire_engine():
     script.par.callbacks = callbacks
 
     out = comp.create("nullTOP", "fire_out")
-    out.setInput(0, script)
+    out.inputConnectors[0].connect(script.outputConnectors[0])
     out.nodeX = 600
     out.nodeY = 0
     out.viewer = True
