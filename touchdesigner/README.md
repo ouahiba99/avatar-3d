@@ -72,3 +72,8 @@ CI validates the Python bootstrap, embedded shader contracts, uniforms, and gest
 ## Privacy and scope
 
 Webcam frames remain in the browser. Only hand tracking metadata is sent to the local bridge. This TouchDesigner network currently implements Fire; Water, Air and Earth remain in the browser/Panda3D renderers.
+
+
+## Graphics references
+
+See [Fire VFX engineering notes](FIRE_VFX_ENGINEERING_NOTES.md) for the shader techniques, official TouchDesigner documentation, and runtime limitations used to guide this renderer.
