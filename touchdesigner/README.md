@@ -4,20 +4,20 @@ Optional desktop VFX output for the browser-based hand tracker. TouchDesigner do
 
 ## Signal path
 
-\`Browser MediaPipe → browser_bridge.js → WebSocket 127.0.0.1:8765 → OSC/UDP 127.0.0.1:7001 → OSC In CHOP → GLSL TOP → fire_out\`
+`Browser MediaPipe → browser_bridge.js → WebSocket 127.0.0.1:8765 → OSC/UDP 127.0.0.1:7001 → OSC In CHOP → GLSL TOP → fire_out`
 
 The existing WebSocket and OSC addresses are unchanged.
 
 ## GPU renderer
 
-Use the new bootstrap \`touchdesigner/project/build_fire_engine_gpu.py\`. It creates \`/project1/avatar_fire_engine\`:
+Use the new bootstrap `touchdesigner/project/build_fire_engine_gpu.py`. It creates `/project1/avatar_fire_engine`:
 
 | Operator | Purpose |
 | --- | --- |
-| \`oscin1\` | Receives \`/avatar/fire/*\` on UDP 7001 |
-| \`fire_shader\` | Embedded GLSL pixel shader |
-| \`fire_render\` | 512×512 GPU-rendered transparent RGBA field |
-| \`fire_out\` | Stable output TOP for downstream compositing |
+| `oscin1` | Receives `/avatar/fire/*` on UDP 7001 |
+| `fire_shader` | Embedded GLSL pixel shader |
+| `fire_render` | 512×512 GPU-rendered transparent RGBA field |
+| `fire_out` | Stable output TOP for downstream compositing |
 
 The shader generates five turbulent flame tongues, a temperature-ramped hot core, smoke, animated embers, and gesture forms:
 - **Pinch / charge:** compact palm orb and corona.
@@ -32,12 +32,12 @@ The per-pixel field is rendered by GLSL on the GPU. Python only builds the netwo
 
 From the repository root:
 
-\`\`\`bash
+```bash
 python3 -m venv .venv-td
 source .venv-td/bin/activate
 python -m pip install -r touchdesigner/bridge/requirements.txt
 python touchdesigner/bridge/server.py
-\`\`\`
+```
 
 If a bridge process already listens on port 8765, reuse it; do not start a second instance. TouchDesigner listens for OSC on UDP 7001.
 
@@ -45,11 +45,11 @@ If a bridge process already listens on port 8765, reuse it; do not start a secon
 
 1. Open TouchDesigner on the same Mac as the browser.
 2. Open the Textport with Option/Alt + T.
-3. Execute the full contents of \`touchdesigner/project/build_fire_engine_gpu.py\`.
-4. This replaces \`/project1/avatar_fire_engine\`; save custom edits before rebuilding.
-5. View \`/project1/avatar_fire_engine/fire_out\` or connect it to your compositor.
+3. Execute the full contents of `touchdesigner/project/build_fire_engine_gpu.py`.
+4. This replaces `/project1/avatar_fire_engine`; save custom edits before rebuilding.
+5. View `/project1/avatar_fire_engine/fire_out` or connect it to your compositor.
 
-The GLSL TOP is configured at 512×512. It reads \`uTime\`, \`uHand\`, \`uGesture\`, and \`uMotion\` uniforms from TouchDesigner expressions bound to the current OSC In CHOP channels. Composite the transparent \`fire_out\` over the camera or another scene.
+The GLSL TOP is configured at 512×512. It reads `uTime`, `uHand`, `uGesture`, and `uMotion` uniforms from TouchDesigner expressions bound to the current OSC In CHOP channels. Composite the transparent `fire_out` over the camera or another scene.
 
 ## 3. Use the gestures
 
@@ -63,11 +63,11 @@ This pass intentionally retains the existing single-hand tracking protocol (hand
 
 Run:
 
-\`\`\`bash
+```bash
 python touchdesigner/project/validate_fire_engine.py
-\`\`\`
+```
 
-CI validates the Python bootstrap, embedded shader contracts, uniforms, and gesture feature presence. It cannot compile the shader against the target TouchDesigner/Vulkan runtime or certify its visual quality. After rebuilding, inspect the GLSL TOP's Info DAT / warnings for compile diagnostics and monitor its cook time while moving. The shader uses \`TDOutputSwizzle\` for TouchDesigner's output format.
+CI validates the Python bootstrap, embedded shader contracts, uniforms, and gesture feature presence. It cannot compile the shader against the target TouchDesigner/Vulkan runtime or certify its visual quality. After rebuilding, inspect the GLSL TOP's Info DAT / warnings for compile diagnostics and monitor its cook time while moving. The shader uses `TDOutputSwizzle` for TouchDesigner's output format.
 
 ## Privacy and scope
 
