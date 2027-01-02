@@ -13,7 +13,7 @@ def build_avatar_fire_engine():
         old.destroy()
 
     comp = root.create("baseCOMP", "avatar_fire_engine")
-    comp.comment = "Avatar 3D | Cinematic GPU fire | OSC 7001"
+    comp.comment = "Avatar 3D | Cinematic GPU fire | OSC 7001 | premultiplied RGBA"
     osc = comp.create("oscinCHOP", "oscin1")
     osc.par.port = 7001
 
@@ -151,7 +151,11 @@ def build_avatar_fire_engine():
             color = max(color, vec3(1.0, 0.82, 0.40) * spark);
             color = mix(color, vec3(0.12, 0.105, 0.095), smoke * 0.70);
             float alpha = clamp(field * 0.92 + core * 0.28 + glow * 0.035 + spark * 0.8 + smoke * 0.22, 0.0, 1.0);
-            fragColor=TDOutputSwizzle(vec4(clamp(color,0.0,1.0),alpha));
+
+            // Output premultiplied RGBA: transparent pixels are truly black,
+            // preventing the dark-red base colour from contaminating composites.
+            vec4 firePixel = vec4(clamp(color, 0.0, 1.0) * alpha, alpha);
+            fragColor = TDOutputSwizzle(firePixel);
         }
     ''')
 
@@ -167,7 +171,13 @@ def build_avatar_fire_engine():
             getattr(glsl.par,"vec{}value{}".format(index,axis)).expr=expr
 
     def ch(name,default):
-        return "op('/project1/avatar_fire_engine/oscin1').chan('avatar_fire_{0}')[0] if op('/project1/avatar_fire_engine/oscin1').chan('avatar_fire_{0}') else (op('/project1/avatar_fire_engine/oscin1').chan('avatar_fire_fire_{0}')[0] if op('/project1/avatar_fire_engine/oscin1').chan('avatar_fire_fire_{0}') else {1})".format(name,default)
+        # OSC In CHOP preserves the address path as the channel name:
+        # /avatar/fire/active -> "avatar/fire/active".
+        channel = "avatar/fire/{}".format(name)
+        osc_path = "op('/project1/avatar_fire_engine/oscin1')"
+        return "{0}.chan('{1}')[0] if {0}.chan('{1}') else {2}".format(
+            osc_path, channel, default
+        )
 
     bind(0,"uTime",("absTime.seconds","0","0","0"))
     bind(1,"uHand",(ch("x","0.5"),ch("y","0.58"),"0","0"))
@@ -185,6 +195,7 @@ def build_avatar_fire_engine():
     print("GLSL TOP: /project1/avatar_fire_engine/fire_render (512x512)")
     print("OSC input: 127.0.0.1:7001 | Output: /project1/avatar_fire_engine/fire_out")
     print("Gestures: hand-following flame, charge orb, open-palm shield, cast lance, spiral.")
+    print("OSC channels: avatar/fire/* | premultiplied RGBA output.")
     print("Browser bridge and OSC message paths are unchanged.")
     return comp
 

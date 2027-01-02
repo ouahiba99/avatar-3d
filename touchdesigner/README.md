@@ -49,7 +49,7 @@ If a bridge process already listens on port 8765, reuse it; do not start a secon
 4. This replaces `/project1/avatar_fire_engine`; save custom edits before rebuilding.
 5. View `/project1/avatar_fire_engine/fire_out` or connect it to your compositor.
 
-The GLSL TOP is configured at 512×512. It reads `uTime`, `uHand`, `uGesture`, and `uMotion` uniforms from TouchDesigner expressions bound to the current OSC In CHOP channels. Composite the transparent `fire_out` over the camera or another scene.
+The GLSL TOP is configured at 512×512. It reads `uTime`, `uHand`, `uGesture`, and `uMotion` uniforms from the OSC In CHOP's literal slash-delimited channel names (for example, `avatar/fire/active`, `avatar/fire/x`, and `avatar/fire/open_palm`). The builder includes safe defaults until each channel arrives. The shader outputs premultiplied RGBA so fully transparent pixels have zero RGB and do not leave a red fringe when composited. Composite `fire_out` over the camera or another scene using a premultiplied-alpha compatible composite mode.
 
 ## 3. Use the gestures
 

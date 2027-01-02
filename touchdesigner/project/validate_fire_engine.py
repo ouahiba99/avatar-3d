@@ -72,6 +72,7 @@ def main() -> None:
         'osc.par.port = 7001',
         'glsl.par.pixeldat=shader.path',
         'bind(3,"uMotion"',
+        'channel = "avatar/fire/{}".format(name)',
     )
     missing = [item for item in contracts if item not in source]
     if missing:
@@ -81,6 +82,7 @@ def main() -> None:
         "uniform float uTime;", "uniform vec4 uHand;",
         "uniform vec4 uGesture;", "uniform vec4 uMotion;",
         "TDOutputSwizzle", "fbm(", "float flame(",
+        "vec4 firePixel = vec4(clamp(color, 0.0, 1.0) * alpha, alpha);",
         "shield", "orb", "lance", "spiral", "smoke", "spark", "core",
     )
     missing = [item for item in features if item not in shader]
@@ -101,6 +103,7 @@ def main() -> None:
 
     print("PASS: GPU builder Python syntax")
     print("PASS: TouchDesigner uniforms and OSC 7001 / fire_out contracts")
+    print("PASS: slash-delimited OSC channel bindings and premultiplied RGBA output")
     print("PASS: cinematic flame, hot core, shield, orb, cast lance, spiral, smoke and embers")
     print("PASS: reserved GLSL identifier check")
     print("PASS: GLSL 4.60 pixel shader compilation (TouchDesigner built-ins stubbed)")
