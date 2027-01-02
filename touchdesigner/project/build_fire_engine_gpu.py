@@ -38,7 +38,7 @@ def build_avatar_fire_engine():
         }
         float fbm(vec2 p) {
             float v = 0.0, a = 0.5;
-            for (int i=0; i<5; ++i) { v += a*noise2(p); p=p*2.03+17.1; a*=0.5; }
+            for (int i=0; i<5; ++i) { v += a*noise2(p); p=p*2.03+vec2(17.1,17.1); a*=0.5; }
             return v;
         }
         float flame(vec2 p, float t, float power) {
