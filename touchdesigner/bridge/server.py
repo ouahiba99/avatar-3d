@@ -57,14 +57,24 @@ async def handler(websocket):
                 packet = json.loads(raw)
             except (json.JSONDecodeError, TypeError):
                 continue
+
             if packet.get("type") == "fire":
+                hand = packet.get("hand") or {}
+                print(
+                    f"[fire] active={packet.get('active')} "
+                    f"intensity={packet.get('intensity')} "
+                    f"x={hand.get('x')} y={hand.get('y')} "
+                    f"charge={hand.get('charge')} cast={hand.get('cast')}",
+                    flush=True
+                )
                 send_state(packet)
+
     except Exception as exc:
         print(f"[connection ended] {exc}")
     finally:
         send_state({"active": False, "intensity": 0, "hand": None})
         print("[disconnected] fire output reset")
-
+        
 async def main():
     print(f"Avatar 3D TouchDesigner bridge")
     print(f"WebSocket: ws://{HOST}:{WS_PORT}")

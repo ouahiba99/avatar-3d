@@ -592,6 +592,7 @@ function updateHandTracks(result, timestamp, dt, poseResult) {
     const normal = worldPalmNormal(worldList[i]);
     const hand = {
       id: track.id,
+      rawCenter: track.rawCenter,
       position: track.position,
       velocity: track.velocity,
       acceleration: track.acceleration,
