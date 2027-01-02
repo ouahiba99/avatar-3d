@@ -24,5 +24,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Validate bootstrap and embedded Script TOP
+      - name: Install GLSL compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes glslang-tools
+      - name: Validate Python bootstrap and compile embedded GLSL
         run: python touchdesigner/project/validate_fire_engine.py
