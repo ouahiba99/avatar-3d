@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Static validation for the TouchDesigner cinematic GPU fire engine."""
+"""Validate the TouchDesigner GPU fire bootstrap and compile its pixel shader."""
 from __future__ import annotations
 
 import ast
+import shutil
+import subprocess
+import tempfile
 import textwrap
 from pathlib import Path
 
@@ -29,6 +32,32 @@ def extract_shader(source: str) -> str:
             if isinstance(literal, ast.Constant) and isinstance(literal.value, str):
                 return textwrap.dedent(literal.value)
     raise AssertionError("Could not find embedded fire_shader GLSL source")
+
+
+def compile_glsl(shader: str) -> None:
+    compiler = shutil.which("glslangValidator")
+    if not compiler:
+        raise RuntimeError("glslangValidator is required; install the glslang-tools package")
+
+    # TouchDesigner injects these declarations into GLSL TOP pixel shaders.
+    td_preamble = """#version 460
+in vec3 vUV;
+struct TDTexInfo { vec4 res; };
+uniform TDTexInfo uTDOutputInfo;
+vec4 TDOutputSwizzle(vec4 color) { return color; }
+"""
+    with tempfile.NamedTemporaryFile("w", suffix=".frag", encoding="utf-8") as shader_file:
+        shader_file.write(td_preamble)
+        shader_file.write(shader)
+        shader_file.flush()
+        result = subprocess.run(
+            [compiler, "-S", "frag", shader_file.name],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    if result.returncode:
+        raise AssertionError("GLSL compiler failed:\n" + result.stdout + result.stderr)
 
 
 def main() -> None:
@@ -58,15 +87,24 @@ def main() -> None:
     if missing:
         raise AssertionError("Missing shader feature(s): " + ", ".join(missing))
 
+    # These are reserved in GLSL/ESSL implementations; use semantic names instead.
+    for reserved in ("active", "cast", "filter", "input", "output", "common", "sample"):
+        import re
+        if re.search(r"\b" + reserved + r"\b", shader):
+            raise AssertionError(f"Reserved GLSL identifier used: {reserved}")
+
     for left, right in (("{", "}"), ("(", ")")):
         if shader.count(left) != shader.count(right):
             raise AssertionError(f"Unbalanced GLSL delimiters: {left}{right}")
 
+    compile_glsl(shader)
+
     print("PASS: GPU builder Python syntax")
-    print("PASS: embedded GLSL uniforms and shader contracts")
-    print("PASS: flame, hot core, shield, orb, cast lance, spiral, smoke and sparks")
-    print("PASS: OSC 7001 and transparent fire_out contract")
-    print("NOTE: actual Vulkan shader compilation and live visual checks require TouchDesigner")
+    print("PASS: TouchDesigner uniforms and OSC 7001 / fire_out contracts")
+    print("PASS: cinematic flame, hot core, shield, orb, cast lance, spiral, smoke and embers")
+    print("PASS: reserved GLSL identifier check")
+    print("PASS: GLSL 4.60 pixel shader compilation (TouchDesigner built-ins stubbed)")
+    print("NOTE: live Vulkan/TouchDesigner shader binding and visual checks still require TouchDesigner")
 
 
 if __name__ == "__main__":
