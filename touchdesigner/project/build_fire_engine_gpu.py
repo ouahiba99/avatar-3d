@@ -30,7 +30,7 @@ def build_avatar_fire_engine():
             p += dot(p, p + 45.32);
             return fract(p.x * p.y);
         }
-        float noise2(vec2 p) {
+        float valueNoise2D(vec2 p) {
             vec2 i = floor(p), f = fract(p);
             f = f * f * (3.0 - 2.0 * f);
             return mix(mix(hash21(i), hash21(i + vec2(1,0)), f.x),
@@ -40,7 +40,7 @@ def build_avatar_fire_engine():
             float v = 0.0, a = 0.5;
             const mat2 rotateDomain = mat2(0.80, 0.60, -0.60, 0.80);
             for (int i=0; i<5; ++i) {
-                v += a * noise2(p);
+                v += a * valueNoise2D(p);
                 p = rotateDomain * p * 2.02 + vec2(17.1, 9.2);
                 a *= 0.5;
             }
