@@ -20,12 +20,14 @@ The bootstrap creates `/project1/avatar_fire_engine`:
 | `fire_out` | Stable output TOP for downstream compositing |
 
 The renderer combines:
-- Seven independently animated, tapered flame tongues with multi-frequency domain warping.
-- A brighter temperature-ramped inner core and a broad low-opacity glow.
-- Four drifting smoke wisps above the flame.
-- Persistent ember particles with per-particle velocity, lifetime, size and respawn.
-- Smoothed hand anchoring and energy response to reduce tracking jitter.
-- Charge-driven growth and a velocity/cast-driven directional flare.
+- Seven independently animated, tapered flame tongues with multi-frequency domain warping and hand-following flow.
+- Palm ignition; pinch/charge compresses the flame into a bright fire orb.
+- Fire punch: a cast or fast fist drive launches a tapered flame burst along smoothed hand velocity.
+- Fire shield: an open palm creates a segmented, rotating circular flame guard with animated arc breakup.
+- A temperature-ramped inner core, broad glow, drifting smoke wisps and persistent ember particles.
+- Smoothed hand position, velocity and energy response to reduce tracking jitter.
+
+Gesture modes use the existing OSC values: pinch, fist, open_palm, speed, charge, cast, vx and vy. The bridge protocol and ports do not change.
 
 The output remains transparent RGBA. Composite `fire_out` over the camera or another scene using a TouchDesigner Composite TOP / Container COMP.
 
@@ -59,7 +61,7 @@ The OSC In CHOP listens on UDP 7001. The callback supports common TouchDesigner 
 1. Open the Avatar 3D web app on the same Mac.
 2. Enable the webcam and select **Fire**.
 3. Click **Connect TouchDesigner**.
-4. Move your hand to steer the plume, pinch and hold to charge, then release / cast to produce a stronger directional flare.
+4. Move your hand to steer the flowing flame, pinch and hold to form a bright fire orb, open your palm to raise a rotating shield, then drive a fast fist/cast gesture to launch a directional fire punch.
 
 The browser VFX continue to work when TouchDesigner is disconnected.
 
