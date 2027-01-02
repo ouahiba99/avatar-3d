@@ -38,7 +38,7 @@ def main() -> None:
 
     contracts = (
         'create("glslTOP","fire_render")',
-        'create("oscinCHOP","oscin1")',
+        'osc=comp.create("oscinCHOP","oscin1")',
         'create("nullTOP","fire_out")',
         'osc.par.port = 7001',
         'glsl.par.pixeldat=shader.path',
