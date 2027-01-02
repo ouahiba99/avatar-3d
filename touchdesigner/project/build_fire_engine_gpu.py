@@ -149,7 +149,7 @@ def build_avatar_fire_engine():
             getattr(glsl.par,"vec{}value{}".format(index,axis)).expr=expr
 
     def ch(name,default):
-        return "op('/project1/avatar_fire_engine/oscin1').chan('avatar_fire_{0}')[0] if op('/project1/avatar_fire_engine/oscin1').chan('avatar_fire_{0}') else {1}".format(name,default)
+        return "op('/project1/avatar_fire_engine/oscin1').chan('avatar_fire_{0}')[0] if op('/project1/avatar_fire_engine/oscin1').chan('avatar_fire_{0}') else (op('/project1/avatar_fire_engine/oscin1').chan('avatar_fire_fire_{0}')[0] if op('/project1/avatar_fire_engine/oscin1').chan('avatar_fire_fire_{0}') else {1})".format(name,default)
 
     bind(0,"uTime",("absTime.seconds","0","0","0"))
     bind(1,"uHand",(ch("x","0.5"),ch("y","0.58"),"0","0"))
