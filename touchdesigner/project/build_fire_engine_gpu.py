@@ -138,7 +138,7 @@ def build_avatar_fire_engine():
     ''')
 
     glsl=comp.create("glslTOP","fire_render")
-    glsl.par.pixeldat=shader
+    glsl.par.pixeldat=shader.path
     glsl.par.outputresolution="custom"
     glsl.par.resolutionw=512
     glsl.par.resolutionh=512
