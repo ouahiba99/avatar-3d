@@ -48,6 +48,8 @@ def build_avatar_fire_engine():
             "intensity": 0.0,
             "x": 0.5,
             "y": 0.58,
+            "vx": 0.0,
+            "vy": 0.0,
             "embers": None
         }
 
@@ -153,6 +155,10 @@ def build_avatar_fire_engine():
             vy = float(np.clip(_read(osc, "vy", 0.0), -3.0, 3.0))
             charge = float(np.clip(_read(osc, "charge", 0.0), 0.0, 1.0))
             cast = float(np.clip(_read(osc, "cast", 0.0), 0.0, 1.0))
+            pinch = float(np.clip(_read(osc, "pinch", 0.0), 0.0, 1.0))
+            fist = float(np.clip(_read(osc, "fist", 0.0), 0.0, 1.0))
+            open_palm = float(np.clip(_read(osc, "open_palm", 0.0), 0.0, 1.0))
+            speed = float(np.clip(_read(osc, "speed", 0.0), 0.0, 3.0))
 
             now = time.time()
             previous = _STATE["last_time"]
@@ -166,6 +172,11 @@ def build_avatar_fire_engine():
             anchor_follow = 1.0 - math.exp(-dt * 15.0)
             _STATE["x"] += (hand_x - _STATE["x"]) * anchor_follow
             _STATE["y"] += (hand_y - _STATE["y"]) * anchor_follow
+            velocity_follow = 1.0 - math.exp(-dt * 9.0)
+            _STATE["vx"] += (vx - _STATE["vx"]) * velocity_follow
+            _STATE["vy"] += (vy - _STATE["vy"]) * velocity_follow
+            vx_s = _STATE["vx"]
+            vy_s = _STATE["vy"]
             power = float(np.clip(_STATE["intensity"] + cast * 0.48, 0.0, 1.0))
             cx = 0.10 + _STATE["x"] * 0.80
             base_y = float(np.clip(0.12 + _STATE["y"] * 0.68, 0.10, 0.88))
@@ -238,6 +249,50 @@ def build_avatar_fire_engine():
             halo *= np.clip(u * 6.0, 0.0, 1.0) * np.clip((1.0-u) * 2.8, 0.0, 1.0)
             halo *= (0.10 + power * 0.12)
 
+            # Gesture-specific bending forms, aspect-corrected for circular shields.
+            aspect = float(width) / float(max(1, height))
+            dx = (xx - cx) * aspect
+            dy = yy - base_y
+            radius = np.sqrt(dx * dx + dy * dy + 1e-8)
+            angle = np.arctan2(dy, dx)
+            pulse = 0.5 + 0.5 * np.sin(t * 3.4)
+
+            # Open palm: segmented, rotating fire shield.
+            shield_radius = 0.205 + 0.012 * np.sin(t * 2.6)
+            ring_warp = 0.009 * np.sin(angle * 5.0 - t * 4.2) + 0.004 * np.sin(angle * 11.0 + t * 2.7)
+            ring_distance = radius - shield_radius - ring_warp
+            ring_arc = np.clip(0.54 + 0.46 * np.sin(angle * 4.0 - t * 3.8 + np.sin(angle * 7.0)), 0.0, 1.0)
+            shield = np.exp(-((ring_distance / 0.018) ** 2) * 1.7) * ring_arc
+            shield *= open_palm * active * (0.62 + power * 0.38)
+
+            # Pinch/charge: compress the flame into a bright palm-sized orb.
+            orb_radius = 0.045 + charge * 0.035
+            orb = np.exp(-((radius / max(0.025, orb_radius)) ** 2) * 2.8)
+            orb *= max(pinch, charge * 0.88) * active * (0.72 + pulse * 0.28)
+
+            # Fast cast / fist drive: launch a tapered flame punch along velocity.
+            direction_x = vx_s
+            direction_y = -vy_s
+            direction_length = math.sqrt(direction_x * direction_x + direction_y * direction_y)
+            if direction_length < 0.08:
+                direction_x, direction_y, direction_length = 0.0, -1.0, 1.0
+            direction_x /= direction_length
+            direction_y /= direction_length
+            along = dx * direction_x + dy * direction_y
+            across = -dx * direction_y + dy * direction_x
+            punch_strength = max(cast, fist * min(1.0, speed * 0.8)) * active
+            punch_width = 0.025 + np.clip(along, 0.0, 0.62) * 0.105
+            punch_profile = np.exp(-((across / np.maximum(punch_width, 0.018)) ** 2) * 2.2)
+            punch_gate = np.clip(along / 0.045, 0.0, 1.0) * np.clip((0.72 - along) / 0.20, 0.0, 1.0)
+            punch = punch_profile * punch_gate * punch_strength
+            punch *= np.clip(0.82 + 0.18 * np.sin(along * 45.0 - t * 10.0), 0.0, 1.0)
+
+            # Small ignition remains visible between deliberate moves.
+            ignition = np.exp(-((radius / 0.075) ** 2) * 2.0) * active * (0.16 + power * 0.18)
+            gesture_field = np.maximum(np.maximum(shield, punch), np.maximum(orb, ignition))
+            field = np.maximum(field, gesture_field * 1.15)
+            core = np.maximum(core, orb * 0.95 + punch * 0.48 + shield * 0.35)
+
             heat = np.clip(field * (0.82 + power * 0.32) + core * 0.52, 0.0, 1.35)
             # Temperature-inspired ramp: red edges, orange body, yellow and
             # near-white hottest filaments.
@@ -291,7 +346,7 @@ def build_avatar_fire_engine():
     comp.viewer = True
     print("Avatar 3D Cinematic Fire Engine created.")
     print("OSC input: 127.0.0.1:7001 | Output TOP: /project1/avatar_fire_engine/fire_out")
-    print("Layers: 7 turbulent flame tongues, hot core, smoke wisps, glow and persistent embers.")
+    print("Layers: flowing flame, palm ignition, charge orb, fire punch, rotating shield, smoke and embers.")
     print("The browser bridge and OSC message paths are unchanged.")
     return comp
 

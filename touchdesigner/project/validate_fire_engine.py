@@ -55,14 +55,14 @@ def main() -> None:
     if missing:
         raise AssertionError("Missing renderer contract(s): " + ", ".join(missing))
 
-    for feature in ("tongues", "smoke", "core", "embers", "charge", "cast"):
+    for feature in ("tongues", "smoke", "core", "embers", "charge", "cast", "open_palm", "pinch", "punch", "shield", "orb"):
         if feature not in callback.lower():
             raise AssertionError(f"Expected cinematic feature missing: {feature}")
 
     print("PASS: bootstrap Python syntax")
     print("PASS: embedded Script TOP callback syntax")
     print("PASS: OSC 7001 / Script TOP / fire_out contract")
-    print("PASS: flame, hot core, smoke, ember, charge and cast features")
+    print("PASS: flame, hot core, smoke, embers, charge, cast and gesture-specific firebending forms")
 
 
 if __name__ == "__main__":
