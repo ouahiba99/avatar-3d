@@ -55,7 +55,7 @@ def main() -> None:
     if missing:
         raise AssertionError("Missing renderer contract(s): " + ", ".join(missing))
 
-    for feature in ("tongues", "smoke", "core", "embers", "charge", "cast", "open_palm", "pinch", "punch", "shield", "orb"):
+    for feature in ("tongues", "smoke", "core", "embers", "charge", "cast", "open_palm", "pinch", "punch", "shield", "orb", "spiral", "orbit_energy", "cast_envelope", "gesture_phase"):
         if feature not in callback.lower():
             raise AssertionError(f"Expected cinematic feature missing: {feature}")
 

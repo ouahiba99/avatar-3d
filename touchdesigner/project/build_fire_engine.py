@@ -50,7 +50,13 @@ def build_avatar_fire_engine():
             "y": 0.58,
             "vx": 0.0,
             "vy": 0.0,
-            "embers": None
+            "embers": None,
+            "cast_envelope": 0.0,
+            "orbit_energy": 0.0,
+            "previous_angle": None,
+            "previous_x": 0.5,
+            "previous_y": 0.58,
+            "gesture_phase": 0.0
         }
 
         def _read(chop, name, default=0.0):
@@ -177,7 +183,24 @@ def build_avatar_fire_engine():
             _STATE["vy"] += (vy - _STATE["vy"]) * velocity_follow
             vx_s = _STATE["vx"]
             vy_s = _STATE["vy"]
-            power = float(np.clip(_STATE["intensity"] + cast * 0.48, 0.0, 1.0))
+            # Stateful gesture animation: a cast has a sharp attack and
+            # controlled decay; circular travel accumulates orbital energy.
+            cast_target = max(cast, fist * min(1.0, speed * 0.8)) * active
+            attack = 1.0 - math.exp(-dt * 22.0)
+            release = math.exp(-dt * 3.6)
+            _STATE["cast_envelope"] = max(_STATE["cast_envelope"] * release, cast_target * attack)
+            old_angle = _STATE["previous_angle"]
+            current_angle = math.atan2(0.5 - _STATE["y"], _STATE["x"] - 0.5)
+            if old_angle is not None:
+                delta_angle = (current_angle - old_angle + math.pi) % (2.0 * math.pi) - math.pi
+                orbit_target = min(1.0, abs(delta_angle) / max(dt, 1e-4) * 0.055)
+                _STATE["orbit_energy"] += (orbit_target - _STATE["orbit_energy"]) * (1.0 - math.exp(-dt * 4.5))
+            _STATE["previous_angle"] = current_angle
+            _STATE["previous_x"], _STATE["previous_y"] = _STATE["x"], _STATE["y"]
+            _STATE["gesture_phase"] += dt * (2.0 + speed * 2.5 + _STATE["orbit_energy"] * 3.0)
+            cast_envelope = float(np.clip(_STATE["cast_envelope"], 0.0, 1.0))
+            orbit_energy = float(np.clip(_STATE["orbit_energy"], 0.0, 1.0))
+            power = float(np.clip(_STATE["intensity"] + cast_envelope * 0.48, 0.0, 1.0))
             cx = 0.10 + _STATE["x"] * 0.80
             base_y = float(np.clip(0.12 + _STATE["y"] * 0.68, 0.10, 0.88))
 
@@ -198,6 +221,10 @@ def build_avatar_fire_engine():
                 np.sin(yy * 73.0 - t * 5.1 + xx * 19.0) * 0.0035
             )
             warp += np.sin(xx * 24.0 + yy * 17.0 - t * 2.2) * 0.009
+            # Curling flow is phase-integrated, not independent noisy flicker.
+            curl_phase = _STATE["gesture_phase"]
+            warp += np.sin((xx-cx) * 31.0 + np.sin(yy*13.0-curl_phase)*2.4 - t*3.1) * (0.004 + orbit_energy*0.012)
+            warp += np.sin((yy-base_y) * 22.0 - np.arctan2(yy-base_y, xx-cx)*3.0 + curl_phase) * orbit_energy * 0.006
             flow = np.clip(1.0 - u, 0.0, 1.0)
             center = cx + lean * (0.35 + u) + warp * (0.4 + flow)
 
@@ -280,7 +307,7 @@ def build_avatar_fire_engine():
             direction_y /= direction_length
             along = dx * direction_x + dy * direction_y
             across = -dx * direction_y + dy * direction_x
-            punch_strength = max(cast, fist * min(1.0, speed * 0.8)) * active
+            punch_strength = cast_envelope
             punch_width = 0.025 + np.clip(along, 0.0, 0.62) * 0.105
             punch_profile = np.exp(-((across / np.maximum(punch_width, 0.018)) ** 2) * 2.2)
             punch_gate = np.clip(along / 0.045, 0.0, 1.0) * np.clip((0.72 - along) / 0.20, 0.0, 1.0)
@@ -289,9 +316,15 @@ def build_avatar_fire_engine():
 
             # Small ignition remains visible between deliberate moves.
             ignition = np.exp(-((radius / 0.075) ** 2) * 2.0) * active * (0.16 + power * 0.18)
-            gesture_field = np.maximum(np.maximum(shield, punch), np.maximum(orb, ignition))
+            # Circular bending forms a moving spiral ribbon around the palm.
+            spiral_radius = radius - (0.105 + 0.025*np.sin(angle*2.0-curl_phase*1.7))
+            spiral_phase = angle*2.0 - curl_phase*1.8 + np.sin(radius*24.0-t*4.0)*0.35
+            spiral = np.exp(-((spiral_radius/0.026)**2)*1.7)
+            spiral *= np.clip(0.55 + 0.45*np.sin(spiral_phase), 0.0, 1.0)
+            spiral *= orbit_energy * active * (0.42 + power*0.58)
+            gesture_field = np.maximum(np.maximum(shield, punch), np.maximum(np.maximum(orb, ignition), spiral))
             field = np.maximum(field, gesture_field * 1.15)
-            core = np.maximum(core, orb * 0.95 + punch * 0.48 + shield * 0.35)
+            core = np.maximum(core, orb * 0.95 + punch * 0.48 + shield * 0.35 + spiral * 0.42)
 
             heat = np.clip(field * (0.82 + power * 0.32) + core * 0.52, 0.0, 1.35)
             # Temperature-inspired ramp: red edges, orange body, yellow and

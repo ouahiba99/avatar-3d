@@ -26,6 +26,8 @@ The renderer combines:
 - Fire shield: an open palm creates a segmented, rotating circular flame guard with animated arc breakup.
 - A temperature-ramped inner core, broad glow, drifting smoke wisps and persistent ember particles.
 - Smoothed hand position, velocity and energy response to reduce tracking jitter.
+- Stateful cast envelope with fast attack and controlled decay for anticipation, impact and follow-through.
+- Integrated gesture phase and circular-motion energy that drives a continuous spiral ribbon around the hand.
 
 Gesture modes use the existing OSC values: pinch, fist, open_palm, speed, charge, cast, vx and vy. The bridge protocol and ports do not change.
 
@@ -61,7 +63,7 @@ The OSC In CHOP listens on UDP 7001. The callback supports common TouchDesigner 
 1. Open the Avatar 3D web app on the same Mac.
 2. Enable the webcam and select **Fire**.
 3. Click **Connect TouchDesigner**.
-4. Move your hand to steer the flowing flame, pinch and hold to form a bright fire orb, open your palm to raise a rotating shield, then drive a fast fist/cast gesture to launch a directional fire punch.
+4. Move your hand to steer the flowing flame, pinch and hold to form a bright fire orb, open your palm to raise a rotating shield, then move your hand in a deliberate circle to build a spiral ribbon, and drive a fast fist/cast gesture to launch a directional fire punch with a short follow-through.
 
 The browser VFX continue to work when TouchDesigner is disconnected.
 
